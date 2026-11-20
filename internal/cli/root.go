@@ -32,10 +32,11 @@ func Execute(
 	errOut io.Writer,
 	service app.Service,
 	version string,
+	dataHome string,
 ) int {
 	rt := clienv.New(out, errOut)
 
-	cmd := NewRootCommand(rt, service, version)
+	cmd := NewRootCommand(rt, service, version, dataHome)
 	cmd.SetContext(ctx)
 	cmd.SetArgs(args)
 	cmd.SetOut(out)
@@ -65,7 +66,7 @@ func Execute(
 	return clienv.ExitSuccess
 }
 
-func NewRootCommand(rt *clienv.Runtime, service app.Service, version string) *cobra.Command {
+func NewRootCommand(rt *clienv.Runtime, service app.Service, version, dataHome string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:           "aim",
 		Short:         "AppImage Manager.",
@@ -122,7 +123,7 @@ func NewRootCommand(rt *clienv.Runtime, service app.Service, version string) *co
 	cmd.AddCommand(info.NewCommand(rt, service))
 	cmd.AddCommand(selfupdate.NewCommand(rt, service))
 	cmd.AddCommand(paths.NewCommand(rt, service))
-	cmd.AddCommand(gen.NewCommand(cmd))
+	cmd.AddCommand(gen.NewCommand(cmd, dataHome))
 	cmd.InitDefaultHelpCmd()
 	configureHelpArguments(cmd)
 	markArgumentErrorsAsUsage(cmd)

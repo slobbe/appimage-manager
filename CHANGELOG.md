@@ -7,6 +7,7 @@ Notable changes to AppImage Manager are documented here, starting with v0.20.0.
 ### Changed
 
 - **Breaking:** Replaced `aim id` and the source-editing flags on `aim update` (`--set` and `--unset`) with `aim edit`.
+- Made `aim gen` write man pages and shell completions to per-user directories by default. `--dir` still overrides the destination.
 
 ## v0.20.0 (2026-10-28)
 

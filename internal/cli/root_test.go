@@ -24,7 +24,7 @@ func TestRootGlobalConfirmationFlagsReachMutationCommands(t *testing.T) {
 	stdout := &bytes.Buffer{}
 	stderr := &bytes.Buffer{}
 	rt := clienv.New(stdout, stderr)
-	cmd := NewRootCommand(rt, service, "test")
+	cmd := NewRootCommand(rt, service, "test", t.TempDir())
 	cmd.SetOut(stdout)
 	cmd.SetErr(stderr)
 	cmd.SetIn(failingReader{})
@@ -44,7 +44,7 @@ func TestRootGlobalConfirmationFlagsReachMutationCommands(t *testing.T) {
 func TestRootRejectsInvalidColorMode(t *testing.T) {
 	stdout := &bytes.Buffer{}
 	stderr := &bytes.Buffer{}
-	cmd := NewRootCommand(clienv.New(stdout, stderr), &rootTestService{}, "test")
+	cmd := NewRootCommand(clienv.New(stdout, stderr), &rootTestService{}, "test", t.TempDir())
 	cmd.SetOut(stdout)
 	cmd.SetErr(stderr)
 	cmd.SetArgs([]string{"--color=sometimes", "update"})
@@ -91,7 +91,7 @@ func TestExecuteDiagnoseExitCodes(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			svc := &rootTestService{diagnosis: app.DiagnoseResult{Findings: []app.DiagnosticFinding{{ID: "test", Status: tt.status}}}, diagnosisErr: tt.err}
 			var out, errOut bytes.Buffer
-			code := Execute(context.Background(), []string{"--json", "--yes", "--non-interactive", "diagnose"}, &out, &errOut, svc, "test")
+			code := Execute(context.Background(), []string{"--json", "--yes", "--non-interactive", "diagnose"}, &out, &errOut, svc, "test", t.TempDir())
 			if code != tt.code {
 				t.Fatalf("code = %d, want %d", code, tt.code)
 			}

@@ -86,6 +86,7 @@ func main() {
 		os.Stderr,
 		service,
 		version,
+		dirs.DataHome,
 	))
 
 }

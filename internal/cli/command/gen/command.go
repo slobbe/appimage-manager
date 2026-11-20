@@ -12,7 +12,7 @@ import (
 	"github.com/spf13/cobra/doc"
 )
 
-func NewCommand(root *cobra.Command) *cobra.Command {
+func NewCommand(root *cobra.Command, dataHome string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:    "gen",
 		Short:  "Generate developer assets",
@@ -20,28 +20,24 @@ func NewCommand(root *cobra.Command) *cobra.Command {
 		Hidden: true,
 	}
 
-	cmd.AddCommand(newManCommand(root))
-	cmd.AddCommand(newCompletionCommand(root))
+	cmd.AddCommand(newManCommand(root, filepath.Join(dataHome, "man", "man1")))
+	cmd.AddCommand(newCompletionCommand(root, dataHome))
 
 	return cmd
 }
 
-func newManCommand(root *cobra.Command) *cobra.Command {
+func newManCommand(root *cobra.Command, defaultDir string) *cobra.Command {
 	var dir string
 
 	cmd := &cobra.Command{
 		Use:   "man",
 		Short: "Generate man pages",
-		Long:  "Generate man pages from the Cobra command tree.",
+		Long:  "Generate man pages in the per-user man/man1 directory under XDG_DATA_HOME.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if dir == "" {
-				return clienv.UsageError(fmt.Errorf("--dir is required"))
-			}
-
-			cleanDir := filepath.Clean(dir)
-			if err := os.MkdirAll(cleanDir, 0o755); err != nil {
-				return fmt.Errorf("create man directory %q: %w", cleanDir, err)
+			cleanDir, err := outputDir(dir, defaultDir, cmd.Flags().Changed("dir"))
+			if err != nil {
+				return err
 			}
 
 			now := time.Now()
@@ -57,52 +53,52 @@ func newManCommand(root *cobra.Command) *cobra.Command {
 				return fmt.Errorf("generate man pages: %w", err)
 			}
 
-			_, err := fmt.Fprintf(cmd.OutOrStdout(), "Generated man pages in %s\n", cleanDir)
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Generated man pages in %s\n", cleanDir)
 			return err
 		},
 	}
 
-	cmd.Flags().StringVar(&dir, "dir", "", "directory to write generated man pages")
+	cmd.Flags().StringVar(&dir, "dir", "", "write to this directory instead of the per-user man directory")
 
 	return cmd
 }
 
-func newCompletionCommand(root *cobra.Command) *cobra.Command {
+func newCompletionCommand(root *cobra.Command, dataHome string) *cobra.Command {
 	var dir string
+	targets := map[string]struct{ dir, file string }{
+		"bash":       {filepath.Join(dataHome, "bash-completion", "completions"), "aim"},
+		"zsh":        {filepath.Join(dataHome, "zsh", "site-functions"), "_aim"},
+		"fish":       {filepath.Join(dataHome, "fish", "vendor_completions.d"), "aim.fish"},
+		"powershell": {filepath.Join(dataHome, "powershell", "completions"), "aim.ps1"},
+	}
 
 	cmd := &cobra.Command{
 		Use:   "completion <shell>",
 		Short: "Generate shell completion scripts",
-		Long:  "Generate shell completion scripts from the Cobra command tree.",
+		Long:  "Generate a completion script in the shell's per-user directory under XDG_DATA_HOME.",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) != 1 {
 				return fmt.Errorf("requires exactly one shell: bash, zsh, fish, or powershell")
 			}
 
-			switch args[0] {
-			case "bash", "zsh", "fish", "powershell":
-				return nil
-			default:
+			if _, ok := targets[args[0]]; !ok {
 				return fmt.Errorf("unsupported shell %q: supported shells are bash, zsh, fish, and powershell", args[0])
 			}
+			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if dir == "" {
-				return clienv.UsageError(fmt.Errorf("--dir is required"))
-			}
-
-			cleanDir := filepath.Clean(dir)
-			if err := os.MkdirAll(cleanDir, 0o755); err != nil {
-				return fmt.Errorf("create completion directory %q: %w", cleanDir, err)
-			}
-
 			shell := args[0]
-			filename, err := completionFilename(shell)
+			target := targets[shell]
+			customDir := cmd.Flags().Changed("dir")
+			cleanDir, err := outputDir(dir, target.dir, customDir)
 			if err != nil {
 				return err
 			}
+			if customDir && shell == "bash" {
+				target.file = "aim.bash"
+			}
 
-			path := filepath.Join(cleanDir, filename)
+			path := filepath.Join(cleanDir, target.file)
 			file, err := os.Create(path)
 			if err != nil {
 				return fmt.Errorf("create completion file %q: %w", path, err)
@@ -128,22 +124,21 @@ func newCompletionCommand(root *cobra.Command) *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&dir, "dir", "", "directory to write generated completion scripts")
+	cmd.Flags().StringVar(&dir, "dir", "", "write to this directory instead of the per-user completion directory")
 
 	return cmd
 }
 
-func completionFilename(shell string) (string, error) {
-	switch shell {
-	case "bash":
-		return "aim.bash", nil
-	case "zsh":
-		return "_aim", nil
-	case "fish":
-		return "aim.fish", nil
-	case "powershell":
-		return "aim.ps1", nil
-	default:
-		return "", fmt.Errorf("unsupported shell %q: supported shells are bash, zsh, fish, and powershell", shell)
+func outputDir(dir, defaultDir string, overridden bool) (string, error) {
+	if !overridden {
+		dir = defaultDir
+	} else if dir == "" {
+		return "", clienv.UsageError(fmt.Errorf("--dir must not be empty"))
 	}
+
+	dir = filepath.Clean(dir)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", fmt.Errorf("create output directory %q: %w", dir, err)
+	}
+	return dir, nil
 }

@@ -193,7 +193,7 @@ func TestExecuteDoesNotLeakGlobalFlagsBetweenRuns(t *testing.T) {
 func execute(t *testing.T, ctx context.Context, args []string, service app.Service) (int, string, string) {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
-	code := cli.Execute(ctx, args, &stdout, &stderr, service, "test-version")
+	code := cli.Execute(ctx, args, &stdout, &stderr, service, "test-version", t.TempDir())
 	return code, stdout.String(), stderr.String()
 }
 

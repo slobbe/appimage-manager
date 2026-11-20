@@ -64,7 +64,7 @@ func TestCompiledCLIPhaseOneSmoke(t *testing.T) {
 			{name: "unknown help topic", args: []string{"help", "nope"}},
 			{name: "excess help arguments", args: []string{"help", "list", "extra"}},
 			{name: "invalid color", args: []string{"--color=sometimes", "list"}},
-			{name: "missing generator directory", args: []string{"gen", "man"}},
+			{name: "empty generator directory", args: []string{"gen", "man", "--dir="}},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				result := runCLI(t, binary, env, tc.args...)
@@ -141,6 +141,28 @@ func TestCompiledCLIPhaseOneSmoke(t *testing.T) {
 			if len(entries) != 0 {
 				t.Fatalf("%s contains %v, want no persisted CLI state", path, entries)
 			}
+		}
+	})
+	t.Run("generation defaults to per-user directories", func(t *testing.T) {
+		dataHome := filepath.Join(home, "data")
+		for _, tc := range []struct {
+			name string
+			args []string
+			file string
+		}{
+			{name: "man", args: []string{"man"}, file: "man/man1/aim.1"},
+			{name: "bash", args: []string{"completion", "bash"}, file: "bash-completion/completions/aim"},
+			{name: "zsh", args: []string{"completion", "zsh"}, file: "zsh/site-functions/_aim"},
+			{name: "fish", args: []string{"completion", "fish"}, file: "fish/vendor_completions.d/aim.fish"},
+			{name: "powershell", args: []string{"completion", "powershell"}, file: "powershell/completions/aim.ps1"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				result := runCLI(t, binary, env, append([]string{"gen"}, tc.args...)...)
+				if result.exitCode != 0 || result.stderr != "" {
+					t.Fatalf("gen %v = (%d, %q, %q), want success", tc.args, result.exitCode, result.stdout, result.stderr)
+				}
+				assertNonemptyFile(t, filepath.Join(dataHome, filepath.FromSlash(tc.file)))
+			})
 		}
 	})
 }
