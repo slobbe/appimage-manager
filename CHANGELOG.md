@@ -2,6 +2,12 @@
 
 Notable changes to AppImage Manager are documented here, starting with v0.20.0.
 
+## Unreleased
+
+### Changed
+
+- **Breaking:** Replaced `aim id` and the source-editing flags on `aim update` (`--set` and `--unset`) with `aim edit`.
+
 ## v0.20.0 (2026-10-28)
 
 ### New

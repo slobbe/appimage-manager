@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"reflect"
 	"strings"
 	"testing"
 
@@ -327,127 +326,6 @@ func TestCommandJSONIncludesTarget(t *testing.T) {
 	}
 }
 
-func TestCommandSetGitHubUpdateSource(t *testing.T) {
-	service := &fakeService{}
-	stdout := &bytes.Buffer{}
-	stderr := &bytes.Buffer{}
-	cmd := NewCommand(clienv.New(stdout, stderr), service)
-	cmd.SetOut(stdout)
-	cmd.SetErr(stderr)
-	cmd.SetArgs([]string{"--set", "example-app", "--github", "owner/repo", "--asset", "Example-*.AppImage", "--prerelease"})
-
-	if err := cmd.ExecuteContext(context.Background()); err != nil {
-		t.Fatalf("ExecuteContext() error = %v", err)
-	}
-
-	if got, want := service.setReq.ID, "example-app"; got != want {
-		t.Fatalf("SetUpdateSourceRequest.ID = %q, want %q", got, want)
-	}
-	if got, want := service.setReq.GitHubRepo, "owner/repo"; got != want {
-		t.Fatalf("SetUpdateSourceRequest.GitHubRepo = %q, want %q", got, want)
-	}
-	if got, want := service.setReq.AssetPattern, "Example-*.AppImage"; got != want {
-		t.Fatalf("SetUpdateSourceRequest.AssetPattern = %q, want %q", got, want)
-	}
-	if !service.setReq.Prerelease {
-		t.Fatal("SetUpdateSourceRequest.Prerelease = false, want true")
-	}
-	if service.setReq.Embedded {
-		t.Fatal("SetUpdateSourceRequest.Embedded = true, want false")
-	}
-	if !strings.Contains(stdout.String(), "Set update source for example-app.") {
-		t.Fatalf("stdout = %q, want set success message", stdout.String())
-	}
-}
-
-func TestCommandSetEmbeddedUpdateSource(t *testing.T) {
-	service := &fakeService{}
-	stdout := &bytes.Buffer{}
-	stderr := &bytes.Buffer{}
-	cmd := NewCommand(clienv.New(stdout, stderr), service)
-	cmd.SetOut(stdout)
-	cmd.SetErr(stderr)
-	cmd.SetArgs([]string{"--set", "example-app", "--embedded"})
-
-	if err := cmd.ExecuteContext(context.Background()); err != nil {
-		t.Fatalf("ExecuteContext() error = %v", err)
-	}
-
-	if got, want := service.setReq.ID, "example-app"; got != want {
-		t.Fatalf("SetUpdateSourceRequest.ID = %q, want %q", got, want)
-	}
-	if !service.setReq.Embedded {
-		t.Fatal("SetUpdateSourceRequest.Embedded = false, want true")
-	}
-	if service.setReq.GitHubRepo != "" {
-		t.Fatalf("SetUpdateSourceRequest.GitHubRepo = %q, want empty", service.setReq.GitHubRepo)
-	}
-}
-
-func TestCommandUnsetUpdateSource(t *testing.T) {
-	service := &fakeService{}
-	stdout := &bytes.Buffer{}
-	stderr := &bytes.Buffer{}
-	cmd := NewCommand(clienv.New(stdout, stderr), service)
-	cmd.SetOut(stdout)
-	cmd.SetErr(stderr)
-	cmd.SetArgs([]string{"--unset", "example-app"})
-
-	if err := cmd.ExecuteContext(context.Background()); err != nil {
-		t.Fatalf("ExecuteContext() error = %v", err)
-	}
-
-	if got, want := service.unsetReq.ID, "example-app"; got != want {
-		t.Fatalf("UnsetUpdateSourceRequest.ID = %q, want %q", got, want)
-	}
-	if !strings.Contains(stdout.String(), "Unset update source for example-app.") {
-		t.Fatalf("stdout = %q, want unset success message", stdout.String())
-	}
-}
-
-func TestCommandRejectsInvalidUpdateSourceFlagCombination(t *testing.T) {
-	service := &fakeService{}
-	stdout := &bytes.Buffer{}
-	stderr := &bytes.Buffer{}
-	cmd := NewCommand(clienv.New(stdout, stderr), service)
-	cmd.SetOut(stdout)
-	cmd.SetErr(stderr)
-	cmd.SetArgs([]string{"--set", "example-app", "--github", "owner/repo", "--embedded"})
-
-	if err := cmd.ExecuteContext(context.Background()); err == nil {
-		t.Fatal("ExecuteContext() error = nil, want invalid flag combination error")
-	}
-}
-
-func TestCommandJSONSetUpdateSource(t *testing.T) {
-	service := &fakeService{}
-	stdout := &bytes.Buffer{}
-	stderr := &bytes.Buffer{}
-	rt := clienv.New(stdout, stderr)
-	rt.Config.JSON = true
-	cmd := NewCommand(rt, service)
-	cmd.SetOut(stdout)
-	cmd.SetErr(stderr)
-	cmd.SetArgs([]string{"--set", "example-app", "--github", "owner/repo"})
-
-	if err := cmd.ExecuteContext(context.Background()); err != nil {
-		t.Fatalf("ExecuteContext() error = %v", err)
-	}
-
-	var payload struct {
-		Status string `json:"status"`
-		Action string `json:"action"`
-		ID     string `json:"id"`
-		Kind   string `json:"kind"`
-	}
-	if err := json.Unmarshal(stdout.Bytes(), &payload); err != nil {
-		t.Fatalf("json.Unmarshal() error = %v; stdout = %q", err, stdout.String())
-	}
-	if payload.Status != "ok" || payload.Action != "set_update_source" || payload.ID != "example-app" || payload.Kind != "github" {
-		t.Fatalf("payload = %#v, want set update source payload", payload)
-	}
-}
-
 func TestCommandReportsPartialBulkUpdateAndReturnsSilentFailure(t *testing.T) {
 	service := &fakeService{updateResult: app.UpdateResult{
 		Applied:      true,
@@ -647,128 +525,6 @@ func (w failingWriter) Write(p []byte) (int, error) {
 	return 0, w.err
 }
 
-func TestCommandSetGitHubAssetFilters(t *testing.T) {
-	for _, asset := range []string{"", "Example-*.AppImage"} {
-		t.Run(asset, func(t *testing.T) {
-			service := &fakeService{}
-			stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
-			cmd := NewCommand(clienv.New(stdout, stderr), service)
-			cmd.SetOut(stdout)
-			cmd.SetErr(stderr)
-			args := []string{"--set", "example-app", "--github", "owner/repo", "--exclude", "*arm*", "--exclude", "*debug,test*", "--prefer", "*portable*", "--prefer", "*one,two*"}
-			if asset != "" {
-				args = append(args, "--asset", asset)
-			}
-			cmd.SetArgs(args)
-			if err := cmd.ExecuteContext(context.Background()); err != nil {
-				t.Fatalf("ExecuteContext() error = %v", err)
-			}
-			if got, want := service.setReq.AssetExcludePatterns, []string{"*arm*", "*debug,test*"}; !reflect.DeepEqual(got, want) {
-				t.Fatalf("AssetExcludePatterns = %q, want %q", got, want)
-			}
-			if got, want := service.setReq.AssetPreferPatterns, []string{"*portable*", "*one,two*"}; !reflect.DeepEqual(got, want) {
-				t.Fatalf("AssetPreferPatterns = %q, want %q", got, want)
-			}
-		})
-	}
-}
-
-func TestCommandRejectsInvalidAssetFilters(t *testing.T) {
-	for _, flag := range []string{"--exclude", "--prefer"} {
-		for _, tc := range []struct {
-			args []string
-			want string
-		}{
-			{[]string{flag, "*debug*"}, "require --set"},
-			{[]string{flag + "="}, "require --set"},
-			{[]string{"--github", "owner/repo", flag, "*debug*"}, "require --set"},
-			{[]string{"--set", "example-app", flag, "*debug*"}, flag + " requires --github"},
-			{[]string{"--set", "example-app", "--embedded", flag, "*debug*"}, flag + " requires --github"},
-			{[]string{"--set", "example-app", "--embedded", "--github", "owner/repo", flag, "*debug*"}, "provide either --github or --embedded"},
-			{[]string{"--unset", "example-app", flag, "*debug*"}, "--unset cannot be combined"},
-			{[]string{"--unset", "example-app", flag + "="}, "--unset cannot be combined"},
-			{[]string{"--check", flag, "*debug*"}, "--check cannot be combined"},
-			{[]string{"--check", flag + "="}, "--check cannot be combined"},
-			{[]string{"example-app", flag, "*debug*"}, "do not accept positional arguments"},
-			{[]string{"--set", "example-app", "--github", "owner/repo", flag, ""}, flag + " pattern must not be empty"},
-			{[]string{"--set", "example-app", "--github", "owner/repo", flag, "*valid*", flag, " \t "}, flag + " pattern must not be empty"},
-		} {
-			t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
-				service := &fakeService{}
-				stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
-				cmd := NewCommand(clienv.New(stdout, stderr), service)
-				cmd.SetOut(stdout)
-				cmd.SetErr(stderr)
-				cmd.SetArgs(tc.args)
-				if err := cmd.ExecuteContext(context.Background()); err == nil || !strings.Contains(err.Error(), tc.want) {
-					t.Fatalf("ExecuteContext() error = %v, want %q", err, tc.want)
-				}
-				if service.updateCalled || !reflect.DeepEqual(service.setReq, app.SetUpdateSourceRequest{}) || service.unsetReq.ID != "" {
-					t.Fatal("service was called for invalid flags")
-				}
-			})
-		}
-	}
-}
-
-func TestCommandPassesGitHubTagPattern(t *testing.T) {
-	for _, pattern := range []string{"", "v2.*", "Release-[AB]*"} {
-		for _, prerelease := range []bool{false, true} {
-			service := &fakeService{}
-			stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
-			cmd := NewCommand(clienv.New(stdout, stderr), service)
-			cmd.SetOut(stdout)
-			cmd.SetErr(stderr)
-			args := []string{"--set", "example-app", "--github", "owner/repo", "--asset", "Example-*.AppImage"}
-			if pattern != "" {
-				args = append(args, "--tag-pattern", pattern)
-			}
-			if prerelease {
-				args = append(args, "--prerelease")
-			}
-			cmd.SetArgs(args)
-			if err := cmd.ExecuteContext(context.Background()); err != nil {
-				t.Fatalf("ExecuteContext() error = %v", err)
-			}
-			if service.setReq.TagPattern != pattern || service.setReq.Prerelease != prerelease || service.setReq.AssetPattern != "Example-*.AppImage" {
-				t.Fatalf("SetUpdateSourceRequest = %#v, want pattern %q and prerelease %v", service.setReq, pattern, prerelease)
-			}
-		}
-	}
-}
-
-func TestCommandRejectsInvalidTagPatternCombinations(t *testing.T) {
-	for _, tc := range []struct {
-		args []string
-		want string
-	}{
-		{[]string{"--tag-pattern", "v2.*"}, "require --set"},
-		{[]string{"--github", "owner/repo", "--tag-pattern", "v2.*"}, "require --set"},
-		{[]string{"--set", "example-app", "--tag-pattern", "v2.*"}, "--tag-pattern requires --github"},
-		{[]string{"--set", "example-app", "--embedded", "--tag-pattern", "v2.*"}, "--tag-pattern requires --github"},
-		{[]string{"--set", "example-app", "--embedded", "--github", "owner/repo", "--tag-pattern", "v2.*"}, "provide either --github or --embedded"},
-		{[]string{"--unset", "example-app", "--tag-pattern", "v2.*"}, "--unset cannot be combined"},
-		{[]string{"--unset", "example-app", "--tag-pattern", ""}, "--unset cannot be combined"},
-		{[]string{"--check", "--tag-pattern", "v2.*"}, "--check cannot be combined"},
-		{[]string{"--ignore-release-age", "--tag-pattern", "v2.*"}, "--ignore-release-age cannot be combined"},
-	} {
-		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
-			service := &fakeService{}
-			stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
-			cmd := NewCommand(clienv.New(stdout, stderr), service)
-			cmd.SetOut(stdout)
-			cmd.SetErr(stderr)
-			cmd.SetArgs(tc.args)
-			if err := cmd.ExecuteContext(context.Background()); err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("ExecuteContext() error = %v, want %q", err, tc.want)
-			}
-			if service.updateCalled || service.setReq.ID != "" || service.unsetReq.ID != "" {
-				t.Fatal("service was called for invalid flags")
-			}
-		})
-	}
-}
-
 type fakeService struct {
 	updateCalled       bool
 	updateResult       app.UpdateResult
@@ -777,30 +533,11 @@ type fakeService struct {
 	target             string
 	checkOnly          bool
 	ignoreReleaseAge   bool
-	setReq             app.SetUpdateSourceRequest
-	unsetReq           app.UnsetUpdateSourceRequest
 	confirmationCalled bool
 	confirmed          bool
 }
 
 var _ service = (*fakeService)(nil)
-
-func (s *fakeService) SetUpdateSource(ctx context.Context, req app.SetUpdateSourceRequest) (app.SetUpdateSourceResult, error) {
-	s.setReq = req
-	result := app.SetUpdateSourceResult{ID: req.ID}
-	if req.GitHubRepo != "" {
-		result.UpdateSource.Kind = "github"
-	} else if req.Embedded {
-		result.UpdateSource.Kind = "github"
-		result.UpdateSource.Embedded = true
-	}
-	return result, nil
-}
-
-func (s *fakeService) UnsetUpdateSource(ctx context.Context, req app.UnsetUpdateSourceRequest) error {
-	s.unsetReq = req
-	return nil
-}
 
 func (s *fakeService) Update(ctx context.Context, req app.UpdateRequest) (app.UpdateResult, error) {
 	s.updateCalled = true

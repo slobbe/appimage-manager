@@ -731,7 +731,7 @@ func TestServiceUpdateCheckOnlyWithNoCandidatesDoesNotApply(t *testing.T) {
 	}
 }
 
-func TestServiceSetIDChangesInstalledAppID(t *testing.T) {
+func TestServiceEditAppChangesInstalledAppID(t *testing.T) {
 	t.Parallel()
 
 	deps := integrationTestDeps()
@@ -745,22 +745,28 @@ func TestServiceSetIDChangesInstalledAppID(t *testing.T) {
 		t.Fatalf("NewService() error = %v", err)
 	}
 
-	result, err := service.SetID(context.Background(), SetIDRequest{CurrentID: installed.ID, NewID: " Custom ID "})
+	result, err := service.EditApp(context.Background(), EditAppRequest{ID: installed.ID, NewID: new(" Custom ID "), GitHubRepo: new("owner/repo")})
 	if err != nil {
-		t.Fatalf("SetID() error = %v", err)
+		t.Fatalf("EditApp() error = %v", err)
 	}
 
-	if !result.Changed {
-		t.Fatal("SetID().Changed = false, want true")
+	if !reflect.DeepEqual(result.ChangedFields, []string{"id", "update-source"}) {
+		t.Fatalf("ChangedFields = %v, want [id update-source]", result.ChangedFields)
 	}
 	if got, want := result.PreviousID, installed.ID; got != want {
 		t.Fatalf("PreviousID = %q, want %q", got, want)
 	}
-	if got, want := result.App.ID, "custom-id"; got != want {
+	if got, want := result.ID, "custom-id"; got != want {
 		t.Fatalf("App.ID = %q, want %q", got, want)
 	}
 	if got, want := deps.saved.App.ID, "custom-id"; got != want {
 		t.Fatalf("saved App.ID = %q, want %q", got, want)
+	}
+	if got := deps.saved.App.UpdateSource.Repo; got != "owner/repo" {
+		t.Fatalf("saved update repo = %q, want owner/repo", got)
+	}
+	if deps.apps.saveCalls != 0 || deps.apps.replaceCalls != 1 {
+		t.Fatalf("writes: Save=%d, ReplaceID=%d; want 0 and 1", deps.apps.saveCalls, deps.apps.replaceCalls)
 	}
 	if got, want := deps.appImageInstaller.sourcePath, installed.AppImagePath; got != want {
 		t.Fatalf("appimage installer source = %q, want %q", got, want)
@@ -793,7 +799,7 @@ func TestServiceSetIDChangesInstalledAppID(t *testing.T) {
 	}
 }
 
-func TestServiceSetIDAutoDerivesIDFromInstalledAppImageMetadata(t *testing.T) {
+func TestServiceEditAppAutoDerivesIDFromInstalledAppImageMetadata(t *testing.T) {
 	t.Parallel()
 
 	deps := integrationTestDeps()
@@ -808,11 +814,11 @@ func TestServiceSetIDAutoDerivesIDFromInstalledAppImageMetadata(t *testing.T) {
 		t.Fatalf("NewService() error = %v", err)
 	}
 
-	result, err := service.SetID(context.Background(), SetIDRequest{CurrentID: "legacy-id", Auto: true})
+	result, err := service.EditApp(context.Background(), EditAppRequest{ID: "legacy-id", AutoID: true})
 	if err != nil {
-		t.Fatalf("SetID() error = %v", err)
+		t.Fatalf("EditApp() error = %v", err)
 	}
-	if got, want := result.App.ID, "example-app"; got != want {
+	if got, want := result.ID, "example-app"; got != want {
 		t.Fatalf("App.ID = %q, want %q", got, want)
 	}
 	if got, want := deps.saved.App.ID, "example-app"; got != want {
@@ -820,7 +826,7 @@ func TestServiceSetIDAutoDerivesIDFromInstalledAppImageMetadata(t *testing.T) {
 	}
 }
 
-func TestServiceSetIDRejectsExistingTargetID(t *testing.T) {
+func TestServiceEditAppRejectsExistingTargetID(t *testing.T) {
 	t.Parallel()
 
 	deps := integrationTestDeps()
@@ -834,16 +840,16 @@ func TestServiceSetIDRejectsExistingTargetID(t *testing.T) {
 		t.Fatalf("NewService() error = %v", err)
 	}
 
-	_, err = service.SetID(context.Background(), SetIDRequest{CurrentID: installed.ID, NewID: "taken-id"})
+	_, err = service.EditApp(context.Background(), EditAppRequest{ID: installed.ID, NewID: new("taken-id")})
 	if err == nil || !strings.Contains(err.Error(), "already exists") {
-		t.Fatalf("SetID() error = %v, want already exists", err)
+		t.Fatalf("EditApp() error = %v, want already exists", err)
 	}
 	if deps.appImageInstaller.called {
 		t.Fatal("appimage installer called after target collision")
 	}
 }
 
-func TestServiceSetIDRejectsExistingTargetArtifacts(t *testing.T) {
+func TestServiceEditAppRejectsExistingTargetArtifacts(t *testing.T) {
 	t.Parallel()
 
 	deps := integrationTestDeps()
@@ -855,16 +861,16 @@ func TestServiceSetIDRejectsExistingTargetArtifacts(t *testing.T) {
 		t.Fatalf("NewService() error = %v", err)
 	}
 
-	_, err = service.SetID(context.Background(), SetIDRequest{CurrentID: installed.ID, NewID: "new-id"})
+	_, err = service.EditApp(context.Background(), EditAppRequest{ID: installed.ID, NewID: new("new-id")})
 	if err == nil || !strings.Contains(err.Error(), "destination artifacts already exist") {
-		t.Fatalf("SetID() error = %v, want destination collision", err)
+		t.Fatalf("EditApp() error = %v, want destination collision", err)
 	}
 	if deps.appImageInstaller.called {
 		t.Fatal("appimage installer called after filesystem collision")
 	}
 }
 
-func TestServiceSetIDAutoNoopsWhenDerivedIDMatchesCurrentID(t *testing.T) {
+func TestServiceEditAppAutoNoopsWhenDerivedIDMatchesCurrentID(t *testing.T) {
 	t.Parallel()
 
 	deps := integrationTestDeps()
@@ -875,12 +881,12 @@ func TestServiceSetIDAutoNoopsWhenDerivedIDMatchesCurrentID(t *testing.T) {
 		t.Fatalf("NewService() error = %v", err)
 	}
 
-	result, err := service.SetID(context.Background(), SetIDRequest{CurrentID: installed.ID, Auto: true})
+	result, err := service.EditApp(context.Background(), EditAppRequest{ID: installed.ID, AutoID: true})
 	if err != nil {
-		t.Fatalf("SetID() error = %v", err)
+		t.Fatalf("EditApp() error = %v", err)
 	}
-	if result.Changed {
-		t.Fatal("SetID().Changed = true, want false")
+	if len(result.ChangedFields) != 0 || result.PreviousID != "" || result.ID != installed.ID {
+		t.Fatalf("EditApp() = %#v, want unchanged ID %q", result, installed.ID)
 	}
 	if deps.appImageInstaller.called {
 		t.Fatal("appimage installer called for no-op ID change")
@@ -893,7 +899,7 @@ func TestServiceSetIDAutoNoopsWhenDerivedIDMatchesCurrentID(t *testing.T) {
 	}
 }
 
-func TestServiceSetIDRollsBackNewArtifactsWhenSaveFails(t *testing.T) {
+func TestServiceEditAppRollsBackNewArtifactsWhenReplaceIDFails(t *testing.T) {
 	t.Parallel()
 
 	deps := integrationTestDeps()
@@ -912,15 +918,15 @@ func TestServiceSetIDRollsBackNewArtifactsWhenSaveFails(t *testing.T) {
 		t.Fatalf("NewService() error = %v", err)
 	}
 
-	_, err = service.SetID(context.Background(), SetIDRequest{CurrentID: installed.ID, NewID: "custom-id"})
+	_, err = service.EditApp(context.Background(), EditAppRequest{ID: installed.ID, NewID: new("custom-id")})
 	if !errors.Is(err, failure) {
-		t.Fatalf("SetID() error = %v, want %v", err, failure)
+		t.Fatalf("EditApp() error = %v, want %v", err, failure)
 	}
 	if !errors.Is(err, rollbackFailure) {
-		t.Fatalf("SetID() error = %v, want joined rollback failure %v", err, rollbackFailure)
+		t.Fatalf("EditApp() error = %v, want joined rollback failure %v", err, rollbackFailure)
 	}
 	if !strings.Contains(err.Error(), `artifact backup retained at "/tmp/aim-test-backup"`) {
-		t.Fatalf("SetID() error = %v, want retained backup location", err)
+		t.Fatalf("EditApp() error = %v, want retained backup location", err)
 	}
 	if deps.artifactBackups.closed {
 		t.Fatal("artifact backup closed after rollback failure, want retained")
@@ -932,7 +938,7 @@ func TestServiceSetIDRollsBackNewArtifactsWhenSaveFails(t *testing.T) {
 	})
 }
 
-func TestServiceSetIDReportsPostCommitWarnings(t *testing.T) {
+func TestServiceEditAppReportsPostCommitWarnings(t *testing.T) {
 	t.Parallel()
 
 	deps := integrationTestDeps()
@@ -951,18 +957,18 @@ func TestServiceSetIDReportsPostCommitWarnings(t *testing.T) {
 		t.Fatalf("NewService() error = %v", err)
 	}
 
-	result, err := service.SetID(context.Background(), SetIDRequest{CurrentID: installed.ID, NewID: "custom-id"})
+	result, err := service.EditApp(context.Background(), EditAppRequest{ID: installed.ID, NewID: new("custom-id")})
 	if err != nil {
-		t.Fatalf("SetID() error = %v, want committed result with warnings", err)
+		t.Fatalf("EditApp() error = %v, want committed result with warnings", err)
 	}
-	if !result.Changed || len(result.Warnings) != 2 {
-		t.Fatalf("SetID() result = %#v, want changed result with two warnings", result)
+	if len(result.ChangedFields) != 1 || len(result.Warnings) != 2 {
+		t.Fatalf("EditApp() result = %#v, want changed result with two warnings", result)
 	}
 	if result.Warnings[0].Kind != "replaced-artifact-cleanup" || !strings.Contains(result.Warnings[0].Error, cleanupFailure.Error()) {
-		t.Fatalf("SetID().Warnings[0] = %#v, want cleanup warning", result.Warnings[0])
+		t.Fatalf("EditApp().Warnings[0] = %#v, want cleanup warning", result.Warnings[0])
 	}
 	if result.Warnings[1].Kind != "desktop-refresh" || !strings.Contains(result.Warnings[1].Error, refreshFailure.Error()) {
-		t.Fatalf("SetID().Warnings[1] = %#v, want refresh warning", result.Warnings[1])
+		t.Fatalf("EditApp().Warnings[1] = %#v, want refresh warning", result.Warnings[1])
 	}
 }
 
@@ -1599,20 +1605,26 @@ func TestServiceSelfUpdateDoesNotInstallWhenConfirmationRejects(t *testing.T) {
 	}
 }
 
-func TestServiceSetUpdateSourceSetsGitHubSource(t *testing.T) {
+func TestServiceEditAppReplacesGitHubSourceForSameRepo(t *testing.T) {
 	t.Parallel()
 
 	deps := integrationTestDeps()
 	installed := testInstalledApp(t)
+	installed.UpdateSource = domain.NewGitHubUpdateSource("owner/repo", false)
+	installed.UpdateSource.TagPattern = "v1.*"
+	installed.UpdateSource.AssetExcludePatterns = []string{"*debug*"}
 	deps.apps.findApp = installed
 	service, err := NewService(deps.ServiceDeps)
 	if err != nil {
 		t.Fatalf("NewService() error = %v", err)
 	}
 
-	result, err := service.SetUpdateSource(context.Background(), SetUpdateSourceRequest{ID: " example-app ", GitHubRepo: " owner/repo ", AssetPattern: "Example-arm64.AppImage", Prerelease: true})
+	result, err := service.EditApp(context.Background(), EditAppRequest{ID: " example-app ", GitHubRepo: new(" owner/repo "), AssetPattern: new("Example-arm64.AppImage"), Prerelease: new(true)})
 	if err != nil {
-		t.Fatalf("SetUpdateSource() error = %v", err)
+		t.Fatalf("EditApp() error = %v", err)
+	}
+	if result.PreviousID != "" || !reflect.DeepEqual(result.ChangedFields, []string{"update-source"}) {
+		t.Fatalf("EditApp() = %#v, want only update-source changed", result)
 	}
 
 	if got, want := deps.apps.findID, installed.ID; got != want {
@@ -1621,24 +1633,24 @@ func TestServiceSetUpdateSourceSetsGitHubSource(t *testing.T) {
 	if got, want := result.ID, installed.ID; got != want {
 		t.Fatalf("result.ID = %q, want %q", got, want)
 	}
-	if got, want := result.UpdateSource.Kind, domain.UpdateSourceKindGitHub; got != want {
+	if got, want := deps.saved.App.UpdateSource.Kind, domain.UpdateSourceKindGitHub; got != want {
 		t.Fatalf("UpdateSource.Kind = %q, want %q", got, want)
 	}
-	if got, want := result.UpdateSource.Repo, "owner/repo"; got != want {
+	if got, want := deps.saved.App.UpdateSource.Repo, "owner/repo"; got != want {
 		t.Fatalf("UpdateSource.Repo = %q, want %q", got, want)
 	}
-	if got, want := result.UpdateSource.AssetPattern, "Example-arm64.AppImage"; got != want {
+	if got, want := deps.saved.App.UpdateSource.AssetPattern, "Example-arm64.AppImage"; got != want {
 		t.Fatalf("UpdateSource.AssetPattern = %q, want %q", got, want)
 	}
-	if !result.UpdateSource.Prerelease {
-		t.Fatal("UpdateSource.Prerelease = false, want true")
+	if source := deps.saved.App.UpdateSource; source.TagPattern != "" || len(source.AssetExcludePatterns) != 0 {
+		t.Fatalf("replacement retained old filters: %#v", source)
 	}
-	if got, want := deps.saved.App.UpdateSource, result.UpdateSource; !reflect.DeepEqual(got, want) {
-		t.Fatalf("saved UpdateSource = %#v, want %#v", got, want)
+	if !deps.saved.App.UpdateSource.Prerelease {
+		t.Fatal("UpdateSource.Prerelease = false, want true")
 	}
 }
 
-func TestServiceSetUpdateSourceSetsEmbeddedSource(t *testing.T) {
+func TestServiceEditAppSetsEmbeddedSource(t *testing.T) {
 	t.Parallel()
 
 	deps := integrationTestDeps()
@@ -1651,11 +1663,17 @@ func TestServiceSetUpdateSourceSetsEmbeddedSource(t *testing.T) {
 		t.Fatalf("NewService() error = %v", err)
 	}
 
-	result, err := service.SetUpdateSource(context.Background(), SetUpdateSourceRequest{ID: installed.ID, Embedded: true})
+	result, err := service.EditApp(context.Background(), EditAppRequest{ID: installed.ID, Embedded: true})
 	if err != nil {
-		t.Fatalf("SetUpdateSource() error = %v", err)
+		t.Fatalf("EditApp() error = %v", err)
+	}
+	if result.PreviousID != "" || !reflect.DeepEqual(result.ChangedFields, []string{"update-source"}) {
+		t.Fatalf("EditApp() = %#v, want only update-source changed", result)
 	}
 
+	if result.ID != installed.ID {
+		t.Fatalf("ID = %q, want %q", result.ID, installed.ID)
+	}
 	if got, want := deps.appImages.appImagePath, installed.AppImagePath; got != want {
 		t.Fatalf("Extract() appImagePath = %q, want %q", got, want)
 	}
@@ -1663,18 +1681,15 @@ func TestServiceSetUpdateSourceSetsEmbeddedSource(t *testing.T) {
 		t.Fatalf("Extract() destDir = %q, want workspace extract dir", deps.appImages.destDir)
 	}
 	assertWorkspaceCleaned(t, workspaceFromExtractDir(t, deps.appImages.destDir))
-	if got, want := result.UpdateSource.Kind, domain.UpdateSourceKindGitHub; got != want {
+	if got, want := deps.saved.App.UpdateSource.Kind, domain.UpdateSourceKindGitHub; got != want {
 		t.Fatalf("UpdateSource.Kind = %q, want %q", got, want)
 	}
-	if got := result.UpdateSource.Raw; got != raw {
+	if got := deps.saved.App.UpdateSource.Raw; got != raw {
 		t.Fatalf("UpdateSource.Raw = %q, want %q", got, raw)
-	}
-	if got, want := deps.saved.App.UpdateSource, result.UpdateSource; !reflect.DeepEqual(got, want) {
-		t.Fatalf("saved UpdateSource = %#v, want %#v", got, want)
 	}
 }
 
-func TestServiceSetUpdateSourceReturnsErrorWhenEmbeddedInfoMissing(t *testing.T) {
+func TestServiceEditAppReturnsErrorWhenEmbeddedInfoMissing(t *testing.T) {
 	t.Parallel()
 
 	deps := integrationTestDeps()
@@ -1685,16 +1700,16 @@ func TestServiceSetUpdateSourceReturnsErrorWhenEmbeddedInfoMissing(t *testing.T)
 		t.Fatalf("NewService() error = %v", err)
 	}
 
-	_, err = service.SetUpdateSource(context.Background(), SetUpdateSourceRequest{ID: installed.ID, Embedded: true})
+	_, err = service.EditApp(context.Background(), EditAppRequest{ID: installed.ID, Embedded: true})
 	if err == nil || !strings.Contains(err.Error(), "embedded update information not found") {
-		t.Fatalf("SetUpdateSource() error = %v, want missing embedded update info error", err)
+		t.Fatalf("EditApp() error = %v, want missing embedded update info error", err)
 	}
 	if deps.saved.App.ID != "" {
 		t.Fatalf("saved App.ID = %q, want empty", deps.saved.App.ID)
 	}
 }
 
-func TestServiceUnsetUpdateSourceClearsUpdateSource(t *testing.T) {
+func TestServiceEditAppClearsUpdateSource(t *testing.T) {
 	t.Parallel()
 
 	deps := integrationTestDeps()
@@ -1706,8 +1721,12 @@ func TestServiceUnsetUpdateSourceClearsUpdateSource(t *testing.T) {
 		t.Fatalf("NewService() error = %v", err)
 	}
 
-	if err := service.UnsetUpdateSource(context.Background(), UnsetUpdateSourceRequest{ID: installed.ID}); err != nil {
-		t.Fatalf("UnsetUpdateSource() error = %v", err)
+	result, err := service.EditApp(context.Background(), EditAppRequest{ID: installed.ID, ClearSource: true})
+	if err != nil {
+		t.Fatalf("EditApp() error = %v", err)
+	}
+	if result.PreviousID != "" || !reflect.DeepEqual(result.ChangedFields, []string{"update-source"}) {
+		t.Fatalf("EditApp() = %#v, want only update-source changed", result)
 	}
 
 	if got, want := deps.saved.App.ID, installed.ID; got != want {
@@ -2793,20 +2812,23 @@ func (f *fakeAssetDownloader) Download(ctx context.Context, source DownloadSourc
 }
 
 type fakeAppRepository struct {
-	App        domain.App
-	err        error
-	findID     string
-	findApp    domain.App
-	findApps   map[string]domain.App
-	findErr    error
-	listApps   []domain.App
-	listErr    error
-	deletedID  string
-	deletedIDs []string
-	deleteErr  error
+	saveCalls    int
+	replaceCalls int
+	App          domain.App
+	err          error
+	findID       string
+	findApp      domain.App
+	findApps     map[string]domain.App
+	findErr      error
+	listApps     []domain.App
+	listErr      error
+	deletedID    string
+	deletedIDs   []string
+	deleteErr    error
 }
 
 func (f *fakeAppRepository) Save(ctx context.Context, app domain.App) error {
+	f.saveCalls++
 	f.App = app
 	return f.err
 }
@@ -2840,6 +2862,7 @@ func (f *fakeAppRepository) Delete(ctx context.Context, id string) error {
 }
 
 func (f *fakeAppRepository) ReplaceID(ctx context.Context, previousID string, app domain.App) error {
+	f.replaceCalls++
 	if f.err != nil {
 		return f.err
 	}

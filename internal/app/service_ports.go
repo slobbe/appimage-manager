@@ -12,9 +12,7 @@ type Service interface {
 	Add(ctx context.Context, req AddRequest) (AddResult, error)
 	Remove(ctx context.Context, req RemoveRequest) error
 	Update(ctx context.Context, req UpdateRequest) (UpdateResult, error)
-	SetUpdateSource(ctx context.Context, req SetUpdateSourceRequest) (SetUpdateSourceResult, error)
-	UnsetUpdateSource(ctx context.Context, req UnsetUpdateSourceRequest) error
-	SetID(ctx context.Context, req SetIDRequest) (SetIDResult, error)
+	EditApp(ctx context.Context, req EditAppRequest) (EditAppResult, error)
 	List(ctx context.Context, req ListRequest) (ListResult, error)
 	Info(ctx context.Context, req InfoRequest) (InfoResult, error)
 	SelfUpdate(ctx context.Context, req SelfUpdateRequest) (SelfUpdateResult, error)
@@ -103,39 +101,28 @@ type UpdateResult struct {
 	Warnings     []OperationWarning
 }
 
-type SetUpdateSourceRequest struct {
-	ID                   string
-	GitHubRepo           string
-	TagPattern           string
-	AssetPattern         string
+type EditAppRequest struct {
+	ID          string
+	NewID       *string
+	AutoID      bool
+	GitHubRepo  *string
+	Embedded    bool
+	ClearSource bool
+
+	AssetPattern *string
+	TagPattern   *string
+	Prerelease   *bool
+	// In a partial edit, nil slices preserve the current rules; empty slices clear them.
 	AssetExcludePatterns []string
 	AssetPreferPatterns  []string
-	Prerelease           bool
-	Embedded             bool
+	Activity             ActivityReporter
 }
 
-type SetUpdateSourceResult struct {
-	ID           string
-	UpdateSource domain.UpdateSource
-}
-
-type UnsetUpdateSourceRequest struct {
-	ID string
-}
-
-type SetIDRequest struct {
-	CurrentID string
-	NewID     string
-	Auto      bool
-	Activity  ActivityReporter
-}
-
-type SetIDResult struct {
-	PreviousID string
-	ID         string
-	App        domain.App
-	Changed    bool
-	Warnings   []OperationWarning
+type EditAppResult struct {
+	ID            string
+	PreviousID    string // Empty unless the app was renamed.
+	ChangedFields []string
+	Warnings      []OperationWarning
 }
 
 type ListRequest struct{}

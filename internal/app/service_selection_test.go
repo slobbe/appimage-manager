@@ -132,11 +132,13 @@ func TestServiceUpdateUsesPersistedSelectionRules(t *testing.T) {
 	}
 }
 
-func TestServiceSetUpdateSourcePersistsReplacesAndClearsSelectionRules(t *testing.T) {
+func TestServiceEditAppPersistsReplacesAndClearsSelectionRules(t *testing.T) {
 	t.Parallel()
 
 	deps := integrationTestDeps()
 	installed := testInstalledApp(t)
+	installed.UpdateSource = domain.NewGitHubUpdateSource("owner/repo", false)
+	installed.UpdateSource.AssetPattern = "Example*.AppImage"
 	deps.apps.findApp = installed
 	service, err := NewService(deps.ServiceDeps)
 	if err != nil {
@@ -149,22 +151,25 @@ func TestServiceSetUpdateSourcePersistsReplacesAndClearsSelectionRules(t *testin
 	}{
 		{name: "persist", exclude: []string{"*debug*", "*legacy*"}, prefer: []string{"*portable*", "*modern*"}},
 		{name: "replace", exclude: []string{"*minimal*"}, prefer: []string{"*full*"}},
-		{name: "clear"},
+		{name: "clear", exclude: []string{}, prefer: []string{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			result, err := service.SetUpdateSource(context.Background(), SetUpdateSourceRequest{
-				ID: installed.ID, GitHubRepo: "owner/repo", AssetPattern: "Example*.AppImage",
+			result, err := service.EditApp(context.Background(), EditAppRequest{
+				ID:                   installed.ID,
 				AssetExcludePatterns: tc.exclude, AssetPreferPatterns: tc.prefer,
 			})
 			if err != nil {
-				t.Fatalf("SetUpdateSource() error = %v", err)
+				t.Fatalf("EditApp() error = %v", err)
 			}
 			want := domain.NewGitHubUpdateSource("owner/repo", false)
 			want.AssetPattern = "Example*.AppImage"
-			want.AssetExcludePatterns = tc.exclude
-			want.AssetPreferPatterns = tc.prefer
-			if !reflect.DeepEqual(result.UpdateSource, want) || !reflect.DeepEqual(deps.saved.App.UpdateSource, want) {
-				t.Fatalf("UpdateSource result=%#v, saved=%#v, want %#v", result.UpdateSource, deps.saved.App.UpdateSource, want)
+			want.AssetExcludePatterns = append([]string(nil), tc.exclude...)
+			want.AssetPreferPatterns = append([]string(nil), tc.prefer...)
+			if !reflect.DeepEqual(result.ChangedFields, []string{"exclude", "prefer"}) {
+				t.Fatalf("ChangedFields = %v, want [exclude prefer]", result.ChangedFields)
+			}
+			if !reflect.DeepEqual(deps.saved.App.UpdateSource, want) {
+				t.Fatalf("saved UpdateSource = %#v, want %#v", deps.saved.App.UpdateSource, want)
 			}
 			deps.apps.findApp = deps.saved.App
 		})
@@ -174,7 +179,7 @@ func TestServiceSetUpdateSourcePersistsReplacesAndClearsSelectionRules(t *testin
 func TestServiceRejectsInvalidSelectionRulesBeforeSideEffects(t *testing.T) {
 	t.Parallel()
 
-	for _, operation := range []string{"add", "set update source"} {
+	for _, operation := range []string{"add", "edit"} {
 		for _, field := range []string{"exclude", "prefer"} {
 			for _, pattern := range []string{"[", "Example*[", "", " \t "} {
 				t.Run(operation+"/"+field+"/"+pattern, func(t *testing.T) {
@@ -199,7 +204,7 @@ func TestServiceRejectsInvalidSelectionRulesBeforeSideEffects(t *testing.T) {
 					if operation == "add" {
 						_, err = service.Add(context.Background(), AddRequest{GitHubRepo: "owner/repo", AssetExcludePatterns: exclude, AssetPreferPatterns: prefer})
 					} else {
-						_, err = service.SetUpdateSource(context.Background(), SetUpdateSourceRequest{ID: "example-app", GitHubRepo: "owner/repo", AssetExcludePatterns: exclude, AssetPreferPatterns: prefer})
+						_, err = service.EditApp(context.Background(), EditAppRequest{ID: "example-app", GitHubRepo: new("owner/repo"), AssetExcludePatterns: exclude, AssetPreferPatterns: prefer})
 					}
 					if err == nil || !strings.Contains(err.Error(), field+" pattern") {
 						t.Fatalf("error = %v, want invalid %s pattern error", err, field)
@@ -237,7 +242,7 @@ func TestServiceSelectionRulesRequireGitHubSource(t *testing.T) {
 				if operation == "local add" {
 					_, err = service.Add(context.Background(), AddRequest{Path: testAppImagePath(t, "Example.AppImage"), AssetExcludePatterns: exclude, AssetPreferPatterns: prefer})
 				} else {
-					_, err = service.SetUpdateSource(context.Background(), SetUpdateSourceRequest{ID: "example-app", Embedded: true, AssetExcludePatterns: exclude, AssetPreferPatterns: prefer})
+					_, err = service.EditApp(context.Background(), EditAppRequest{ID: "example-app", Embedded: true, AssetExcludePatterns: exclude, AssetPreferPatterns: prefer})
 				}
 				if err == nil || !strings.Contains(err.Error(), "require github repo") {
 					t.Fatalf("error = %v, want rules require github repo", err)

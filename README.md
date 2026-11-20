@@ -67,26 +67,38 @@ aim update --ignore-release-age
 
 Updates wait until the selected release is at least **one hour old** by default. The waiting period applies only to stable-only AppImage update sources. Sources with prereleases enabled bypass it. Use `--ignore-release-age` to bypass the policy for a single update or check.
 
-### Set or clear an update source
+### Edit an app ID or update source
 
 ```sh
-# set a GitHub update source
-aim update --set example-app --github owner/repo
+# replace the update source and track matching GitHub release tags
+aim edit example-app --github owner/repo --tag-pattern 'desktop-*'
 
-# set a prerelease version from a GitHub release
-aim update --set example-app --github owner/repo --prerelease
+# enable prereleases without replacing an existing manual GitHub source
+aim edit example-app --prerelease=true
 
-# persist a tag filter for future updates
-aim update --set example-app --github owner/repo --tag-pattern 'desktop-*'
+# use the update information embedded in the installed AppImage
+aim edit example-app --embedded
 
-# set embedded update source
-aim update --set example-app --embedded
+# remove the update source
+aim edit example-app --clear-source
 
-# unset the update source for a specific AppImage
-aim update --unset example-app
+# derive the ID from the installed AppImage metadata
+aim edit example-app --auto-id
+
+# change the ID and replace the source in one operation
+aim edit example-app --id new-id --github owner/repo
 ```
 
-Use `--asset`, `--exclude`, and `--prefer` to select more precisely among GitHub release assets.
+Use either `--id NEW` or `--auto-id` to change the ID. You can combine an ID change with source changes in one atomic edit. `aim edit` does not use the network or ask for confirmation. An edit that changes nothing succeeds, but `aim edit <current-id>` without edit flags is a usage error.
+
+Use only one source mode: `--github owner/repo`, `--embedded`, or `--clear-source`. `--github` replaces the entire source, even for the same repository. It accepts filters and does not keep old filter settings. `--embedded` and `--clear-source` do not accept filters.
+
+Without a source mode, you can edit filters only on an existing manual GitHub source. Filters you omit stay unchanged:
+
+- Use `--asset ''` or `--tag-pattern ''` to clear the asset or tag pattern.
+- Use `--prerelease=true` to enable prereleases or `--prerelease=false` to disable them. The flag requires a value.
+- Repeat `--exclude` or `--prefer` to replace the corresponding list in the order given.
+- Use `--clear-exclude` or `--clear-prefer` to clear the corresponding list.
 
 ### Remove an AppImage
 

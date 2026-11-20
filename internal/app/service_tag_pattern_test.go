@@ -147,11 +147,12 @@ func TestServiceTagPatternLookupFailureDoesNotFallback(t *testing.T) {
 	}
 }
 
-func TestServiceSetUpdateSourcePersistsAndClearsTagPattern(t *testing.T) {
+func TestServiceEditAppPersistsAndClearsTagPattern(t *testing.T) {
 	t.Parallel()
 
 	deps := integrationTestDeps()
 	installed := testInstalledApp(t)
+	installed.UpdateSource = domain.NewGitHubUpdateSource("owner/repo", true)
 	deps.apps.findApp = installed
 	service, err := NewService(deps.ServiceDeps)
 	if err != nil {
@@ -159,16 +160,19 @@ func TestServiceSetUpdateSourcePersistsAndClearsTagPattern(t *testing.T) {
 	}
 	for _, pattern := range []string{" v2.* ", "v3.*", ""} {
 		t.Run("pattern="+pattern, func(t *testing.T) {
-			result, err := service.SetUpdateSource(context.Background(), SetUpdateSourceRequest{
-				ID: installed.ID, GitHubRepo: "owner/repo", TagPattern: pattern, Prerelease: true,
+			result, err := service.EditApp(context.Background(), EditAppRequest{
+				ID: installed.ID, TagPattern: &pattern,
 			})
 			if err != nil {
-				t.Fatalf("SetUpdateSource() error = %v", err)
+				t.Fatalf("EditApp() error = %v", err)
 			}
 			want := domain.NewGitHubUpdateSource("owner/repo", true)
 			want.TagPattern = strings.TrimSpace(pattern)
-			if !reflect.DeepEqual(result.UpdateSource, want) || !reflect.DeepEqual(deps.saved.App.UpdateSource, want) {
-				t.Fatalf("UpdateSource result=%#v, saved=%#v, want %#v", result.UpdateSource, deps.saved.App.UpdateSource, want)
+			if !reflect.DeepEqual(result.ChangedFields, []string{"tag-pattern"}) {
+				t.Fatalf("ChangedFields = %v, want [tag-pattern]", result.ChangedFields)
+			}
+			if !reflect.DeepEqual(deps.saved.App.UpdateSource, want) {
+				t.Fatalf("saved UpdateSource = %#v, want %#v", deps.saved.App.UpdateSource, want)
 			}
 			deps.apps.findApp = deps.saved.App
 		})
@@ -178,7 +182,7 @@ func TestServiceSetUpdateSourcePersistsAndClearsTagPattern(t *testing.T) {
 func TestServiceValidatesTagPatternBeforeSideEffects(t *testing.T) {
 	t.Parallel()
 
-	for _, operation := range []string{"add", "set update source"} {
+	for _, operation := range []string{"add", "edit"} {
 		for _, tc := range []struct {
 			name, repo, pattern, wantError string
 			embedded                       bool
@@ -209,10 +213,18 @@ func TestServiceValidatesTagPatternBeforeSideEffects(t *testing.T) {
 					}
 					_, err = service.Add(context.Background(), req)
 				} else {
-					_, err = service.SetUpdateSource(context.Background(), SetUpdateSourceRequest{ID: "example-app", GitHubRepo: tc.repo, TagPattern: tc.pattern, Embedded: tc.embedded})
+					req := EditAppRequest{ID: "example-app", TagPattern: &tc.pattern, Embedded: tc.embedded}
+					if tc.repo != "" {
+						req.GitHubRepo = &tc.repo
+					}
+					_, err = service.EditApp(context.Background(), req)
 				}
-				if err == nil || !strings.Contains(err.Error(), tc.wantError) {
-					t.Fatalf("error = %v, want %q", err, tc.wantError)
+				wantError := tc.wantError
+				if operation == "edit" && tc.embedded {
+					wantError = "update filters require github repo"
+				}
+				if err == nil || !strings.Contains(err.Error(), wantError) {
+					t.Fatalf("error = %v, want %q", err, wantError)
 				}
 				if len(finder.methods) != 0 || downloads.destinationPath != "" || deps.saved.App.ID != "" || deps.appImages.appImagePath != "" {
 					t.Fatal("invalid tag pattern or repo caused lookup, download, persistence, or extraction")

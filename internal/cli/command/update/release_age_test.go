@@ -40,34 +40,6 @@ func TestCommandForwardsIgnoreReleaseAge(t *testing.T) {
 	}
 }
 
-func TestCommandRejectsIgnoreReleaseAgeWithSourceFlags(t *testing.T) {
-	for _, sourceArgs := range [][]string{
-		{"--set", "example-app", "--github", "owner/repo"},
-		{"--set", "example-app", "--embedded"},
-		{"--unset", "example-app"},
-		{"--set="}, {"--unset="}, {"--github="}, {"--asset="},
-		{"--exclude="}, {"--prefer="}, {"--embedded=false"}, {"--prerelease=false"},
-	} {
-		for _, flag := range []string{"--ignore-release-age", "--ignore-release-age=false"} {
-			args := append(append([]string{}, sourceArgs...), flag)
-			t.Run(strings.Join(args, " "), func(t *testing.T) {
-				service := &fakeService{}
-				stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
-				cmd := NewCommand(clienv.New(stdout, stderr), service)
-				cmd.SetOut(stdout)
-				cmd.SetErr(stderr)
-				cmd.SetArgs(args)
-				if err := cmd.ExecuteContext(context.Background()); err == nil || !strings.Contains(err.Error(), "--ignore-release-age cannot be combined with update source flags") {
-					t.Fatalf("ExecuteContext() error = %v", err)
-				}
-				if service.updateCalled || !reflect.DeepEqual(service.setReq, app.SetUpdateSourceRequest{}) || service.unsetReq.ID != "" {
-					t.Fatal("service was called for invalid flags")
-				}
-			})
-		}
-	}
-}
-
 func TestCommandReleaseAgeResults(t *testing.T) {
 	deferred := app.UpdateDeferred{
 		AppID: "waiting", CurrentVersion: "1.0.0", NewVersion: "2.0.0",
