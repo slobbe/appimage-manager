@@ -1,12 +1,12 @@
 .DEFAULT_GOAL := help
 
 BIN := ./bin/aim
-VERSION ?= 0.20.0-dev
+VERSION ?= dev
 ARGS ?= --help
 RACE ?= 0
 LDFLAGS := -X main.version=$(VERSION)
 GOVULNCHECK ?= $(or $(shell go env GOBIN),$(shell go env GOPATH)/bin)/govulncheck
-GOVULNCHECK_VERSION ?= v1.9.0
+GOVULNCHECK_VERSION ?= v1.11.0
 
 .PHONY: help
 help: ## Show available development commands (default)

@@ -2,99 +2,132 @@ name: Release
 
 on:
   push:
-    tags:
-      - "v*"
+    tags: ['v*']
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing release tag to publish (vX.Y.Z or vX.Y.Z-<prerelease>)"
+        description: Existing annotated tag to publish or retry
+        required: true
+        type: string
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+      validated_sha:
+        description: Exact commit that passed CI during promotion
         required: true
         type: string
 
 permissions:
   contents: read
 
-env:
-  GORELEASER_VERSION: v2.19.0
-
 concurrency:
-  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  group: release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
   prepare:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      tag: ${{ steps.tag.outputs.tag }}
-      sha: ${{ steps.tag.outputs.sha }}
+      sha: ${{ steps.source.outputs.sha }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: main
           fetch-depth: 0
           persist-credentials: false
-
-      - name: Validate release tag and branch ancestry
-        id: tag
+      - name: Validate tag, ancestry, and promotion commit
+        id: source
         env:
-          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+          VALIDATED_SHA: ${{ inputs.validated_sha }}
         run: |
           set -euo pipefail
-          sha="$(bash scripts/validate-release-tag.sh "$TAG")"
-          {
-            echo "tag=$TAG"
-            echo "sha=$sha"
-          } >> "$GITHUB_OUTPUT"
+          sha=$(bash scripts/validate-release-tag.sh "$TAG")
+          if [[ -n "$VALIDATED_SHA" && "$sha" != "$VALIDATED_SHA" ]]; then
+            echo 'Tag does not match the validated candidate' >&2
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
   validate:
     needs: prepare
+    if: inputs.validated_sha == ''
     uses: ./.github/workflows/ci.yml
     with:
       ref: ${{ needs.prepare.outputs.sha }}
 
-  release:
+  publish:
     needs: [prepare, validate]
-    runs-on: ubuntu-latest
+    if: >-
+      !cancelled() && needs.prepare.result == 'success' &&
+      (needs.validate.result == 'success' || inputs.validated_sha == needs.prepare.outputs.sha)
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: write
     steps:
-      - name: Checkout validated release commit
-        uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.prepare.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Setup Go
-        uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          cache: true
-          cache-dependency-path: go.sum
-
-      - name: Check GoReleaser config
-        uses: goreleaser/goreleaser-action@v7
-        with:
-          distribution: goreleaser
-          version: ${{ env.GORELEASER_VERSION }}
-          args: check
-
-      - name: Generate release notes from changelog
+      - name: Verify the tag and skip already published releases
+        id: release
         env:
-          TAG: ${{ needs.prepare.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          bash scripts/release-notes.sh "$TAG" > "$RUNNER_TEMP/release-notes.md"
-          cat "$RUNNER_TEMP/release-notes.md"
+          [[ $(git rev-parse "refs/tags/$TAG^{commit}") == "$(git rev-parse HEAD)" ]]
+          published=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.draft == false) | .tag_name')
+          if grep -Fxq "$TAG" <<< "$published"; then
+            echo "Release $TAG already published; leaving assets unchanged."
+            echo 'published=true' >> "$GITHUB_OUTPUT"
+          else
+            bash scripts/changelog.sh extract "$TAG" > "$RUNNER_TEMP/release-notes.md"
+          fi
 
-      - name: Run GoReleaser
-        uses: goreleaser/goreleaser-action@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: steps.release.outputs.published != 'true'
         with:
-          distribution: goreleaser
-          version: ${{ env.GORELEASER_VERSION }}
-          args: release --clean --release-notes ${{ runner.temp }}/release-notes.md
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Install GoReleaser
+        if: steps.release.outputs.published != 'true'
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version-file: .tool-versions
+          install-only: true
+
+      - name: Publish binaries and checksums
+        if: steps.release.outputs.published != 'true'
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GORELEASER_CURRENT_TAG: ${{ needs.prepare.outputs.tag }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GORELEASER_CURRENT_TAG: ${{ env.TAG }}
+        run: |
+          goreleaser check
+          goreleaser release --clean --release-notes "$RUNNER_TEMP/release-notes.md"
+
+  cleanup:
+    needs: [prepare, publish]
+    if: "!cancelled() && needs.publish.result == 'success' && !contains(inputs.tag || github.ref_name, '-')"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Delete the development branch only if it still points at the release
+        env:
+          SHA: ${{ needs.prepare.outputs.sha }}
+        run: bash scripts/promote-release.sh cleanup "dev/${TAG#v}" "$SHA"
