@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"io"
 	"math/big"
-
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/slobbe/appimage-manager/internal/app"
-	"github.com/slobbe/appimage-manager/internal/cli/activity"
 	"github.com/slobbe/appimage-manager/internal/cli/clienv"
 	"github.com/slobbe/appimage-manager/internal/cli/output"
 	"github.com/slobbe/appimage-manager/internal/cli/prompt"
@@ -26,28 +26,38 @@ func NewCommand(rt *clienv.Runtime, service service) *cobra.Command {
 	var ignoreReleaseAge bool
 
 	cmd := &cobra.Command{
-		Use:           "update [appimage]",
-		Aliases:       []string{"u"},
-		Short:         "Update integrated AppImages",
-		Long:          "Check integrated AppImages for updates and optionally update them.",
-		Args:          cobra.MaximumNArgs(1),
+		Use:     "update [app-id]",
+		Aliases: []string{"u"},
+		Short:   "Update installed AppImages",
+		Long:    "Check one or all installed AppImages and confirm before installing updates.",
+		Example: `  aim update --check
+  aim update localsend
+  aim update --yes`,
+		Args: func(cmd *cobra.Command, args []string) error {
+			if len(args) > 1 {
+				return fmt.Errorf("provide one app ID or omit it to update all apps")
+			}
+			return nil
+		},
 		SilenceErrors: true,
 		SilenceUsage:  true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			reporter := activity.NewReporter(cmd.ErrOrStderr(), rt.ActivityEnabled(cmd.ErrOrStderr()))
+			reporter := rt.NewReporter(cmd.ErrOrStderr())
 
+			confirmation := &updatePrompter{
+				rt:  rt,
+				in:  cmd.InOrStdin(),
+				out: confirmationOutput(cmd, rt.Config.JSON),
+				options: prompt.ConfirmOptions{
+					AutoConfirm:    rt.Config.Yes,
+					NonInteractive: rt.Config.NonInteractive,
+				},
+			}
 			req := app.UpdateRequest{
 				CheckOnly:        checkOnly,
 				IgnoreReleaseAge: ignoreReleaseAge,
 				Activity:         reporter,
-				Confirmation: updatePrompter{
-					in:  cmd.InOrStdin(),
-					out: confirmationOutput(cmd, rt.Config.JSON),
-					options: prompt.ConfirmOptions{
-						AutoConfirm:    rt.Config.Yes,
-						NonInteractive: rt.Config.NonInteractive,
-					},
-				},
+				Confirmation:     confirmation,
 			}
 			if len(args) > 0 {
 				req.Target = args[0]
@@ -60,13 +70,13 @@ func NewCommand(rt *clienv.Runtime, service service) *cobra.Command {
 			}
 			reporter.Wait()
 			if !rt.Config.JSON {
-				if err := writeUpdateFailures(cmd.ErrOrStderr(), result.Failures); err != nil {
+				if err := writeUpdateFailures(rt, cmd.ErrOrStderr(), result.Failures); err != nil {
 					return err
 				}
-				if err := writeUpdateSkips(cmd.ErrOrStderr(), result.Skipped); err != nil {
+				if err := writeUpdateSkips(rt, cmd.ErrOrStderr(), result.Skipped); err != nil {
 					return err
 				}
-				if err := output.WriteWarnings(cmd.ErrOrStderr(), result.Warnings); err != nil {
+				if err := output.WriteWarnings(rt, cmd.ErrOrStderr(), result.Warnings); err != nil {
 					return err
 				}
 			}
@@ -106,69 +116,7 @@ func NewCommand(rt *clienv.Runtime, service service) *cobra.Command {
 					Warnings:  itemsOrEmpty(result.Warnings),
 				},
 				func(w io.Writer) error {
-					if err := writeUpdateDeferrals(w, result.Deferred, time.Now()); err != nil {
-						return err
-					}
-					if req.CheckOnly {
-						if len(result.Updates) > 0 {
-							if _, err := fmt.Fprintln(w, "Updates available:"); err != nil {
-								return err
-							}
-							if err := writeUpdateCandidates(w, result.Updates); err != nil {
-								return err
-							}
-							if len(result.Failures) > 0 {
-								_, err := fmt.Fprintf(w, "%d app update check(s) failed.\n", len(result.Failures))
-								return err
-							}
-							return nil
-						}
-						if len(result.Failures) > 0 {
-							_, err := fmt.Fprintf(w, "No eligible updates found for apps checked successfully; %d check(s) failed.\n", len(result.Failures))
-							return err
-						}
-					}
-					if len(result.Failures) > 0 {
-						if updated > 0 {
-							_, err := fmt.Fprintf(w, "Updated %d app(s); %d failed.\n", updated, len(result.Failures))
-							return err
-						}
-						_, err := fmt.Fprintf(w, "No updates were applied; %d app(s) failed.\n", len(result.Failures))
-						return err
-					}
-					if len(result.Updates) == 0 {
-						if len(result.Deferred) > 0 {
-							return nil
-						}
-						if len(result.Skipped) > 0 {
-							_, err := fmt.Fprintf(w, "No supported update source for %d app(s).\n", len(result.Skipped))
-							return err
-						}
-						_, err := fmt.Fprintln(w, "All apps up-to-date")
-						return err
-					}
-					if !result.Applied {
-						_, err := fmt.Fprintln(w, "Update canceled")
-						return err
-					}
-					if req.Target != "" {
-						if len(result.Warnings) > 0 {
-							_, err := fmt.Fprintln(w, rt.Success(w, fmt.Sprintf("Updated %s with warnings.", req.Target)))
-							return err
-						}
-						_, err := fmt.Fprintln(w, rt.Success(w, fmt.Sprintf("Successfully updated %s!", req.Target)))
-						return err
-					}
-					if len(result.Deferred) > 0 {
-						_, err := fmt.Fprintf(w, "Updated %d app(s); %d deferred.\n", updated, len(result.Deferred))
-						return err
-					}
-					if len(result.Warnings) > 0 {
-						_, err := fmt.Fprintln(w, rt.Success(w, fmt.Sprintf("Updated %d app(s) with warnings.", updated)))
-						return err
-					}
-					_, err := fmt.Fprintln(w, rt.Success(w, "Successfully updated all apps!"))
-					return err
+					return writeResult(rt, w, req, result, confirmation.declined)
 				},
 			)
 			if err != nil {
@@ -187,22 +135,101 @@ func NewCommand(rt *clienv.Runtime, service service) *cobra.Command {
 	return cmd
 }
 
-type updatePrompter struct {
-	in      io.Reader
-	out     io.Writer
-	options prompt.ConfirmOptions
+func count(n int, noun string) string {
+	if n != 1 {
+		noun += "s"
+	}
+	return fmt.Sprintf("%d %s", n, noun)
 }
 
-func (p updatePrompter) ConfirmUpdates(ctx context.Context, updates []app.UpdateCandidate) (bool, error) {
-	if p.options.RequiresInput() {
-		if err := writeUpdateCandidates(p.out, updates); err != nil {
-			return false, err
+func writeResult(rt *clienv.Runtime, w io.Writer, req app.UpdateRequest, result app.UpdateResult, declined bool) error {
+	available, updated := len(result.Updates), updatedCount(result)
+	if req.CheckOnly && available > 0 {
+		if err := writeUpdateCandidates(rt, w, result.Updates); err != nil {
+			return err
 		}
-		if _, err := fmt.Fprintln(p.out); err != nil {
+	}
+	if err := writeUpdateDeferrals(rt, w, result.Deferred, time.Now()); err != nil {
+		return err
+	}
+
+	failed, skipped, deferred := len(result.Failures), len(result.Skipped), len(result.Deferred)
+	var parts []string
+	switch {
+	case req.CheckOnly && available > 0:
+		parts = append(parts, count(available, "update")+" available")
+	case updated > 0:
+		name := count(updated, "app")
+		if req.Target != "" {
+			name = req.Target
+		}
+		parts = append(parts, "Updated "+name)
+	case declined || (!req.CheckOnly && available > 0 && failed == 0):
+		parts = append(parts, "Update canceled")
+	case failed > 0 && !req.CheckOnly:
+		parts = append(parts, "No updates applied")
+	case deferred == 0 && skipped == 0 && failed == 0:
+		text := "All apps are up to date"
+		if req.Target != "" {
+			text = req.Target + " is up to date"
+		} else if result.Checked == 0 {
+			return output.WriteNoApps(rt, w)
+		}
+		_, err := fmt.Fprintln(w, rt.Muted(w, text))
+		return err
+	}
+	if deferred > 0 && (len(parts) > 0 || skipped+failed > 0) {
+		parts = append(parts, fmt.Sprintf("%d deferred", deferred))
+	}
+	if skipped > 0 {
+		parts = append(parts, fmt.Sprintf("%d skipped", skipped))
+	}
+	if failed > 0 {
+		parts = append(parts, fmt.Sprintf("%d failed", failed))
+	}
+	if len(result.Warnings) > 0 {
+		parts = append(parts, count(len(result.Warnings), "warning"))
+	}
+	if len(parts) > 0 {
+		text := strings.Join(parts, ", ")
+		if updated > 0 && failed == 0 {
+			text = rt.Success(w, text)
+		}
+		if _, err := fmt.Fprintln(w, text); err != nil {
+			return err
+		}
+	}
+	if req.CheckOnly && available > 0 {
+		command := "aim update"
+		if req.Target != "" {
+			command += " " + req.Target
+		}
+		if req.IgnoreReleaseAge {
+			command += " --ignore-release-age"
+		}
+		_, err := fmt.Fprintln(w, rt.Muted(w, "Run "+command+" to apply."))
+		return err
+	}
+	return nil
+}
+
+type updatePrompter struct {
+	rt       *clienv.Runtime
+	declined bool
+	in       io.Reader
+	out      io.Writer
+	options  prompt.ConfirmOptions
+}
+
+func (p *updatePrompter) ConfirmUpdates(ctx context.Context, updates []app.UpdateCandidate) (bool, error) {
+	if p.options.RequiresInput() {
+		if err := writeUpdateCandidates(p.rt, p.out, updates); err != nil {
 			return false, err
 		}
 	}
-	return prompt.ConfirmYesNo(ctx, p.in, p.out, "Update all apps? (y/n) ", p.options)
+	confirmed, err := prompt.ConfirmYesNo(ctx, p.in, p.out, "Update "+count(len(updates), "app")+"?", p.options)
+	p.declined = err == nil && !confirmed
+	return confirmed, err
 }
 
 func confirmationOutput(cmd *cobra.Command, jsonOutput bool) io.Writer {
@@ -212,38 +239,40 @@ func confirmationOutput(cmd *cobra.Command, jsonOutput bool) io.Writer {
 	return cmd.OutOrStdout()
 }
 
-func writeUpdateFailures(w io.Writer, failures []app.UpdateFailure) error {
+func writeUpdateFailures(rt *clienv.Runtime, w io.Writer, failures []app.UpdateFailure) error {
 	for _, failure := range failures {
-		if _, err := fmt.Fprintf(w, "Update error [%s]: %s\n", failure.AppID, failure.Error); err != nil {
+		if _, err := fmt.Fprintln(w, rt.Error(w, failure.AppID+": "+failure.Error)); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func writeUpdateSkips(w io.Writer, skipped []app.UpdateSkip) error {
+func writeUpdateSkips(rt *clienv.Runtime, w io.Writer, skipped []app.UpdateSkip) error {
 	for _, skip := range skipped {
-		if skip.SourceKind == "" {
-			if _, err := fmt.Fprintf(w, "Skipped [%s]: %s\n", skip.AppID, skip.Reason); err != nil {
-				return err
-			}
-			continue
+		reason := strings.ReplaceAll(string(skip.Reason), "_", " ")
+		if skip.SourceKind != "" {
+			reason += fmt.Sprintf(" (%s)", skip.SourceKind)
 		}
-		if _, err := fmt.Fprintf(w, "Skipped [%s]: %s (%s)\n", skip.AppID, skip.Reason, skip.SourceKind); err != nil {
+		if _, err := fmt.Fprintln(w, rt.Warning(w, "skipped "+skip.AppID+": "+reason)); err != nil {
 			return err
 		}
+	}
+	if len(skipped) > 0 {
+		_, err := fmt.Fprintln(w, rt.Muted(w, "Set an update source with aim edit <id> --github owner/repo."))
+		return err
 	}
 	return nil
 }
 
-func writeUpdateDeferrals(w io.Writer, deferred []app.UpdateDeferred, now time.Time) error {
+func writeUpdateDeferrals(rt *clienv.Runtime, w io.Writer, deferred []app.UpdateDeferred, now time.Time) error {
 	for _, item := range deferred {
-		if _, err := fmt.Fprintf(w, "Deferred [%s]: %s -> %s (%s remaining before eligible).\n", item.AppID, item.CurrentVersion, item.NewVersion, releaseAgeRemaining(item, now)); err != nil {
+		if _, err := fmt.Fprintf(w, "Deferred %s  %s → %s (eligible in %s)\n", item.AppID, item.CurrentVersion, item.NewVersion, releaseAgeRemaining(item, now)); err != nil {
 			return err
 		}
 	}
 	if len(deferred) > 0 {
-		_, err := fmt.Fprintln(w, "Use --ignore-release-age to bypass the minimum release age for this update or check.")
+		_, err := fmt.Fprintln(w, rt.Muted(w, "Use --ignore-release-age to bypass the wait."))
 		return err
 	}
 	return nil
@@ -264,6 +293,12 @@ func releaseAgeRemaining(item app.UpdateDeferred, now time.Time) string {
 	minutes.Quo(minutes, big.NewInt(60))
 	hours, remainder := new(big.Int), new(big.Int)
 	hours.QuoRem(minutes, big.NewInt(60), remainder)
+	if hours.Sign() == 0 {
+		return minutes.String() + "m"
+	}
+	if remainder.Sign() == 0 {
+		return hours.String() + "h"
+	}
 	return fmt.Sprintf("%sh %sm", hours, remainder)
 }
 
@@ -312,23 +347,23 @@ func itemsOrEmpty[T any](items []T) []T {
 	return items
 }
 
-func writeUpdateCandidates(w io.Writer, updates []app.UpdateCandidate) error {
+func writeUpdateCandidates(rt *clienv.Runtime, w io.Writer, updates []app.UpdateCandidate) error {
 	idWidth := 0
 	versionWidth := 0
 	for _, update := range updates {
-		idWidth = max(idWidth, len(update.ID)+2)
-		versionWidth = max(versionWidth, len(update.CurrentVersion))
+		idWidth = max(idWidth, utf8.RuneCountInString(update.ID))
+		versionWidth = max(versionWidth, utf8.RuneCountInString(update.CurrentVersion))
 	}
 
 	for _, update := range updates {
 		if _, err := fmt.Fprintf(
 			w,
-			"%-*s %-*s -> %s\n",
+			"%-*s  %-*s → %s\n",
 			idWidth,
-			"["+update.ID+"]",
+			update.ID,
 			versionWidth,
 			update.CurrentVersion,
-			update.NewVersion,
+			rt.Accent(w, update.NewVersion),
 		); err != nil {
 			return err
 		}

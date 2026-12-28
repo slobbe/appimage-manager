@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/slobbe/appimage-manager/internal/app"
 	"github.com/slobbe/appimage-manager/internal/cli/clienv"
@@ -31,8 +32,8 @@ func TestCommandRequiresExactlyOneArg(t *testing.T) {
 			cmd.SetErr(stderr)
 			cmd.SetArgs(tc.args)
 
-			if err := cmd.ExecuteContext(context.Background()); err == nil {
-				t.Fatal("ExecuteContext() error = nil, want arg validation error")
+			if err := cmd.ExecuteContext(context.Background()); err == nil || !strings.Contains(err.Error(), "app ID or AppImage path") {
+				t.Fatalf("expected ID or path guidance, got %v", err)
 			}
 			if service.infoCalled {
 				t.Fatal("service.Info was called for invalid args")
@@ -68,7 +69,7 @@ func TestCommandPassesTargetAndPrintsTextInfo(t *testing.T) {
 	}
 	output := stdout.String()
 	for _, want := range []string{
-		"[example-app] Example App (v1.2.3)",
+		"Example App 1.2.3\nID:               example-app",
 		"Status:           installed",
 		"Exec path:        /apps/example-app.AppImage",
 		"Source:           unknown",
@@ -197,16 +198,50 @@ func TestCommandReturnsServiceError(t *testing.T) {
 	}
 }
 
-func TestCommandHelpDescribesIntegratedAndLocalAppImages(t *testing.T) {
+func TestCommandHelpDescribesInstalledAndLocalAppImages(t *testing.T) {
 	cmd := NewCommand(clienv.New(&bytes.Buffer{}, &bytes.Buffer{}), &fakeService{})
 
 	if got, want := cmd.Use, "info <app-id|path>"; got != want {
 		t.Fatalf("Use = %q, want %q", got, want)
 	}
-	for _, want := range []string{"integrated AppImage", "local AppImage file", "executing the AppImage", "inspect only AppImages you trust"} {
+	for _, want := range []string{"installed AppImage", "local AppImage file", "executing the AppImage", "Only inspect AppImages you trust"} {
 		if !strings.Contains(cmd.Long, want) {
 			t.Fatalf("Long = %q, want it to contain %q", cmd.Long, want)
 		}
+	}
+}
+
+func TestInfoMutesAlignedLabelsOnly(t *testing.T) {
+	out := &bytes.Buffer{}
+	rt := clienv.New(out, &bytes.Buffer{})
+	rt.Config.Color = "always"
+	result := app.InfoResult{Name: "Example", Version: "1.0", Installed: true}
+	result.Source.Kind = "local"
+	result.Source.LocalFile.IntegratedAt = time.Unix(1, 0)
+	if err := writeInfo(out, result, rt); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		rt.Muted(out, "Status:          ") + " installed\n",
+		rt.Muted(out, "Installed at:    ") + " 1970-01-01T00:00:01Z\n",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("stdout = %q, want %q", out.String(), want)
+		}
+	}
+}
+
+func TestLocalInfoWithoutIDOrVersion(t *testing.T) {
+	out := &bytes.Buffer{}
+	rt := clienv.New(out, &bytes.Buffer{})
+	result := app.InfoResult{Name: "Example", ExecPath: "./Example.AppImage"}
+	result.Source.Kind = "local"
+	result.Source.LocalFile.Path = result.ExecPath
+	if err := writeInfo(out, result, rt); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(out.String(), "Example unknown\nStatus:           not installed\n") || !strings.Contains(out.String(), "Original file:    ./Example.AppImage") {
+		t.Fatalf("unexpected local info: %q", out.String())
 	}
 }
 

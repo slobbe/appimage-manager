@@ -53,16 +53,16 @@ func TestCommandReleaseAgeResults(t *testing.T) {
 		status string
 		want   string
 	}{
-		{"empty", false, app.UpdateResult{}, "up_to_date", "All apps up-to-date"},
-		{"deferred", false, app.UpdateResult{Checked: 1, Deferred: []app.UpdateDeferred{deferred}}, "deferred", "Deferred [waiting]: 1.0.0 -> 2.0.0"},
-		{"check deferred", true, app.UpdateResult{Checked: 1, Deferred: []app.UpdateDeferred{deferred}}, "deferred", "Deferred [waiting]: 1.0.0 -> 2.0.0"},
-		{"skipped and deferred", false, app.UpdateResult{Checked: 2, Deferred: []app.UpdateDeferred{deferred}, Skipped: []app.UpdateSkip{{AppID: "unsupported", Reason: app.UpdateSkipReasonUnsupportedSource}}}, "deferred", "Deferred [waiting]"},
-		{"available and deferred", true, app.UpdateResult{Checked: 2, Deferred: []app.UpdateDeferred{deferred}, Updates: []app.UpdateCandidate{candidate}}, "updates_available", "Updates available:"},
-		{"updated and deferred", false, app.UpdateResult{Checked: 2, Applied: true, AppliedCount: 1, Deferred: []app.UpdateDeferred{deferred}, Updates: []app.UpdateCandidate{candidate}}, "updated", "Updated 1 app(s); 1 deferred."},
-		{"warnings and deferred", false, app.UpdateResult{Checked: 2, Applied: true, AppliedCount: 1, Deferred: []app.UpdateDeferred{deferred}, Updates: []app.UpdateCandidate{candidate}, Warnings: []app.OperationWarning{{}}}, "updated_with_warnings", "Updated 1 app(s); 1 deferred."},
+		{"empty", false, app.UpdateResult{}, "up_to_date", "No AppImages installed.\nRun aim add ./Example.AppImage"},
+		{"deferred", false, app.UpdateResult{Checked: 1, Deferred: []app.UpdateDeferred{deferred}}, "deferred", "Deferred waiting  1.0.0 → 2.0.0"},
+		{"check deferred", true, app.UpdateResult{Checked: 1, Deferred: []app.UpdateDeferred{deferred}}, "deferred", "Deferred waiting  1.0.0 → 2.0.0"},
+		{"skipped and deferred", false, app.UpdateResult{Checked: 2, Deferred: []app.UpdateDeferred{deferred}, Skipped: []app.UpdateSkip{{AppID: "unsupported", Reason: app.UpdateSkipReasonUnsupportedSource}}}, "deferred", "1 deferred, 1 skipped"},
+		{"available and deferred", true, app.UpdateResult{Checked: 2, Deferred: []app.UpdateDeferred{deferred}, Updates: []app.UpdateCandidate{candidate}}, "updates_available", "1 update available"},
+		{"updated and deferred", false, app.UpdateResult{Checked: 2, Applied: true, AppliedCount: 1, Deferred: []app.UpdateDeferred{deferred}, Updates: []app.UpdateCandidate{candidate}}, "updated", "✓ Updated 1 app, 1 deferred"},
+		{"warnings and deferred", false, app.UpdateResult{Checked: 2, Applied: true, AppliedCount: 1, Deferred: []app.UpdateDeferred{deferred}, Updates: []app.UpdateCandidate{candidate}, Warnings: []app.OperationWarning{{}}}, "updated_with_warnings", "✓ Updated 1 app, 1 deferred, 1 warning"},
 		{"canceled and deferred", false, app.UpdateResult{Checked: 2, Deferred: []app.UpdateDeferred{deferred}, Updates: []app.UpdateCandidate{candidate}}, "canceled", "Update canceled"},
-		{"failure and deferred", false, app.UpdateResult{Checked: 2, Deferred: []app.UpdateDeferred{deferred}, Failures: []app.UpdateFailure{{AppID: "broken", Error: "check failed"}}}, "partial_failure", "No updates were applied; 1 app(s) failed."},
-		{"check failure and deferred", true, app.UpdateResult{Checked: 2, Deferred: []app.UpdateDeferred{deferred}, Failures: []app.UpdateFailure{{AppID: "broken", Error: "check failed"}}}, "partial_failure", "No eligible updates found"},
+		{"failure and deferred", false, app.UpdateResult{Checked: 2, Deferred: []app.UpdateDeferred{deferred}, Failures: []app.UpdateFailure{{AppID: "broken", Error: "check failed"}}}, "partial_failure", "No updates applied, 1 deferred, 1 failed"},
+		{"check failure and deferred", true, app.UpdateResult{Checked: 2, Deferred: []app.UpdateDeferred{deferred}, Failures: []app.UpdateFailure{{AppID: "broken", Error: "check failed"}}}, "partial_failure", "1 deferred, 1 failed"},
 	} {
 		for _, jsonOutput := range []bool{false, true} {
 			t.Run(tc.name+"/json="+strconv.FormatBool(jsonOutput), func(t *testing.T) {
@@ -119,12 +119,12 @@ func TestCommandReleaseAgeResults(t *testing.T) {
 					t.Fatalf("stdout = %q, want %q", text, tc.want)
 				}
 				if len(tc.result.Deferred) > 0 {
-					for _, want := range []string{"Deferred [waiting]: 1.0.0 -> 2.0.0", "remaining before eligible", "--ignore-release-age"} {
+					for _, want := range []string{"Deferred waiting  1.0.0 → 2.0.0", "eligible in", "--ignore-release-age"} {
 						if !strings.Contains(text, want) {
 							t.Fatalf("stdout = %q, want %q", text, want)
 						}
 					}
-					for _, unwanted := range []string{"All apps up-to-date", "Successfully updated all apps", "No supported update source", "No updates found"} {
+					for _, unwanted := range []string{"All apps are up to date", "✓ Updated all apps", "No supported update source", "No updates found"} {
 						if strings.Contains(text, unwanted) {
 							t.Fatalf("stdout = %q contains misleading %q", text, unwanted)
 						}
@@ -143,8 +143,9 @@ func TestReleaseAgeRemaining(t *testing.T) {
 		published time.Time
 		want      string
 	}{
-		{"half hour", 1, now.Add(-30 * time.Minute), "0h 30m"},
-		{"round up", 1, now.Add(-30*time.Minute + time.Nanosecond), "0h 31m"},
+		{"half hour", 1, now.Add(-30 * time.Minute), "30m"},
+		{"round up", 1, now.Add(-30*time.Minute + time.Nanosecond), "31m"},
+		{"whole hour", 1, now, "1h"},
 		{"elapsed", 1, now.Add(-time.Hour), "0m"},
 		{"future", 1, now.Add(30 * time.Minute), "1h 30m"},
 		{"max hours", math.MaxInt64, now.Add(-30 * time.Minute), "9223372036854775806h 30m"},
@@ -165,12 +166,12 @@ func TestWriteUpdateDeferralsListsEachApp(t *testing.T) {
 		{AppID: "second", CurrentVersion: "2.0.0", NewVersion: "3.0.0", PublishedAt: now.Add(-30 * time.Minute), MinimumReleaseAgeHours: math.MaxInt64},
 	}
 	var output bytes.Buffer
-	if err := writeUpdateDeferrals(&output, deferred, now); err != nil {
+	if err := writeUpdateDeferrals(clienv.New(nil, nil), &output, deferred, now); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"Deferred [first]: 1.0.0 -> 2.0.0 (0h 30m remaining before eligible).",
-		"Deferred [second]: 2.0.0 -> 3.0.0 (9223372036854775806h 30m remaining before eligible).",
+		"Deferred first  1.0.0 → 2.0.0 (eligible in 30m)",
+		"Deferred second  2.0.0 → 3.0.0 (eligible in 9223372036854775806h 30m)",
 	} {
 		if !strings.Contains(output.String(), want) {
 			t.Fatalf("output = %q, want %q", output.String(), want)
@@ -183,7 +184,7 @@ func TestWriteUpdateDeferralsListsEachApp(t *testing.T) {
 
 func TestWriteUpdateDeferralsReturnsWriterError(t *testing.T) {
 	wantErr := context.Canceled
-	if err := writeUpdateDeferrals(failingWriter{err: wantErr}, []app.UpdateDeferred{{}}, time.Now()); err != wantErr {
+	if err := writeUpdateDeferrals(clienv.New(nil, nil), failingWriter{err: wantErr}, []app.UpdateDeferred{{}}, time.Now()); err != wantErr {
 		t.Fatalf("writeUpdateDeferrals() error = %v, want %v", err, wantErr)
 	}
 }

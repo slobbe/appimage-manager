@@ -55,18 +55,22 @@ func (p Policy) ActivityEnabled(w io.Writer, jsonOutput bool) bool {
 	return !jsonOutput && p.isTTY(w)
 }
 
-func (p Policy) Success(w io.Writer, mode string, jsonOutput bool, text string) string {
-	if !p.ColorEnabled(w, mode, jsonOutput) {
-		return text
-	}
-	return "\033[32m" + text + "\033[0m"
-}
+type Style string
 
-func (p Policy) Emphasis(w io.Writer, mode string, jsonOutput bool, text string) string {
+const (
+	Bold   Style = "1"
+	Dim    Style = "2"
+	Cyan   Style = "36"
+	Green  Style = "32"
+	Yellow Style = "1;33"
+	Red    Style = "1;31"
+)
+
+func (p Policy) Style(w io.Writer, mode string, jsonOutput bool, style Style, text string) string {
 	if !p.ColorEnabled(w, mode, jsonOutput) {
 		return text
 	}
-	return "\033[1m" + text + "\033[0m"
+	return "\033[" + string(style) + "m" + text + "\033[0m"
 }
 
 func writerIsTTY(w io.Writer) bool {

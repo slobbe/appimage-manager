@@ -41,6 +41,7 @@ func NewCommand(rt *clienv.Runtime, service service) *cobra.Command {
 		Use:           "diagnose",
 		Short:         "Check host compatibility for AppImages",
 		Long:          "Run read-only host compatibility checks without launching or modifying AppImages.",
+		Example:       "  aim diagnose\n  aim diagnose --json",
 		Args:          cobra.NoArgs,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -63,12 +64,12 @@ func NewCommand(rt *clienv.Runtime, service service) *cobra.Command {
 				if architecture == "" {
 					architecture = "unknown"
 				}
-				fmt.Fprintf(&text, "System: %s\nArchitecture: %s\n", name, architecture)
+				fmt.Fprintf(&text, "%s %s\n%s %s\n", rt.Muted(w, "System:"), name, rt.Muted(w, "Architecture:"), architecture)
 				if result.System.Error != "" {
 					fmt.Fprintf(&text, "System error: %s\n", result.System.Error)
 				}
 				for _, finding := range result.Findings {
-					fmt.Fprintf(&text, "\n%s: %s\n", strings.ToUpper(string(finding.Status)), finding.Summary)
+					fmt.Fprintf(&text, "\n%s %s\n", rt.Emphasis(w, strings.ToUpper(string(finding.Status))+":"), finding.Summary)
 					if finding.Evidence != "" {
 						fmt.Fprintf(&text, "  Evidence: %s\n", finding.Evidence)
 					}
@@ -76,13 +77,13 @@ func NewCommand(rt *clienv.Runtime, service service) *cobra.Command {
 						fmt.Fprintf(&text, "  Guidance: %s\n", finding.Guidance)
 					}
 					if finding.Command != "" {
-						fmt.Fprintf(&text, "  Command: %s\n", finding.Command)
+						fmt.Fprintf(&text, "  Command: %s\n", rt.Accent(w, finding.Command))
 					}
 					if finding.DocumentationURL != "" {
 						fmt.Fprintf(&text, "  Documentation: %s\n", finding.DocumentationURL)
 					}
 				}
-				text.WriteString("\nHost checks do not guarantee that an AppImage will launch.\n")
+				text.WriteString(rt.Muted(w, "\nHost checks do not guarantee that an AppImage will launch.\n"))
 				_, err := io.WriteString(w, text.String())
 				return err
 			}); err != nil {

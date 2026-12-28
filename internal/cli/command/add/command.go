@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/slobbe/appimage-manager/internal/app"
-	"github.com/slobbe/appimage-manager/internal/cli/activity"
 	"github.com/slobbe/appimage-manager/internal/cli/clienv"
 	"github.com/slobbe/appimage-manager/internal/cli/output"
 
@@ -29,13 +28,19 @@ func NewCommand(rt *clienv.Runtime, service service) *cobra.Command {
 	var prerelease bool
 
 	cmd := &cobra.Command{
-		Use:     "add <appimage-path>",
+		Use:     "add (<path> | --github <owner/repo>)",
 		Aliases: []string{"a"},
-		Short:   "Add an AppImage",
-		Long:    "Add a local AppImage or download and add an AppImage from a GitHub release.",
+		Short:   "Install an AppImage from a file or GitHub release",
+		Long: `Install a local AppImage or download one from a GitHub release.
+Only install AppImages you trust. Installation runs the AppImage to read metadata.
+
+GitHub filters are case-sensitive. Quote patterns to prevent shell expansion.`,
+		Example: `  aim add ./Example.AppImage
+  aim add --github owner/repo
+  aim add --github owner/repo --asset '*x86_64.AppImage'`,
 		Args: func(cmd *cobra.Command, args []string) error {
 			if githubRepo != "" && len(args) > 0 {
-				return fmt.Errorf("provide either <appimage-path> or --github, not both")
+				return fmt.Errorf("provide either a local path or --github, not both")
 			}
 			if cmd.Flags().Changed("tag-pattern") && strings.TrimSpace(githubRepo) == "" {
 				return fmt.Errorf("--tag-pattern requires --github")
@@ -60,7 +65,7 @@ func NewCommand(rt *clienv.Runtime, service service) *cobra.Command {
 				}
 			}
 			if githubRepo == "" && len(args) != 1 {
-				return fmt.Errorf("requires exactly one appimage path unless --github is used")
+				return fmt.Errorf("provide one AppImage path or use --github owner/repo")
 			}
 			if githubRepo != "" && !strings.Contains(githubRepo, "/") {
 				return fmt.Errorf("--github must be in owner/repo format")
@@ -72,7 +77,7 @@ func NewCommand(rt *clienv.Runtime, service service) *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			reporter := activity.NewReporter(cmd.ErrOrStderr(), rt.ActivityEnabled(cmd.ErrOrStderr()))
+			reporter := rt.NewReporter(cmd.ErrOrStderr())
 
 			req := app.AddRequest{
 				GitHubRepo:           githubRepo,
@@ -117,19 +122,23 @@ func NewCommand(rt *clienv.Runtime, service service) *cobra.Command {
 					ID:         result.App.ID,
 				},
 				func(w io.Writer) error {
-					_, err := fmt.Fprintln(w, rt.Success(w, fmt.Sprintf("Successfully integrated %s [%s]!", result.App.Name, result.App.ID)))
+					message := "Installed " + result.App.Name
+					if version := result.App.Version.String(); version != "" && version != "unknown" {
+						message += " " + version
+					}
+					_, err := fmt.Fprintln(w, rt.Success(w, message))
 					return err
 				},
 			)
 		},
 	}
 
-	cmd.Flags().StringVar(&githubRepo, "github", "", "download and add an AppImage from a GitHub repository in owner/repo format")
-	cmd.Flags().StringVar(&assetPattern, "asset", "", "match the GitHub AppImage asset name using filepath.Match syntax")
-	cmd.Flags().StringVar(&tagPattern, "tag-pattern", "", "match GitHub release tag names (not titles) using case-sensitive filepath.Match syntax (requires --github)")
-	cmd.Flags().StringArrayVar(&assetExcludePatterns, "exclude", nil, "exclude GitHub AppImage asset names matching filepath.Match syntax (repeatable; requires --github)")
-	cmd.Flags().StringArrayVar(&assetPreferPatterns, "prefer", nil, "prefer GitHub AppImage asset names matching filepath.Match syntax, falling back if none match (repeatable; requires --github)")
-	cmd.Flags().BoolVar(&prerelease, "prerelease", false, "include GitHub prereleases when adding from --github")
+	cmd.Flags().StringVar(&githubRepo, "github", "", "install from GitHub `owner/repo`")
+	cmd.Flags().StringVar(&assetPattern, "asset", "", "match asset names by `pattern` (requires --github)")
+	cmd.Flags().StringVar(&tagPattern, "tag-pattern", "", "match release tags, not titles, by `pattern` (requires --github)")
+	cmd.Flags().StringArrayVar(&assetExcludePatterns, "exclude", nil, "exclude assets by `pattern` (repeatable; requires --github)")
+	cmd.Flags().StringArrayVar(&assetPreferPatterns, "prefer", nil, "prefer assets by `pattern` with fallback (repeatable; requires --github)")
+	cmd.Flags().BoolVar(&prerelease, "prerelease", false, "include prereleases (requires --github)")
 
 	return cmd
 }
@@ -137,7 +146,7 @@ func NewCommand(rt *clienv.Runtime, service service) *cobra.Command {
 func normalizeLocalAppImagePath(path string) (string, error) {
 	path = strings.TrimSpace(path)
 	if path == "" {
-		return "", fmt.Errorf("appimage path is required")
+		return "", fmt.Errorf("provide a non-empty AppImage path")
 	}
 
 	if path == "~" || strings.HasPrefix(path, "~/") {

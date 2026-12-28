@@ -23,9 +23,9 @@ func TestCompiledCLIPhaseOneSmoke(t *testing.T) {
 			want string
 		}{
 			{name: "help", args: []string{"--help"}, want: "Usage:"},
-			{name: "help command", args: []string{"help", "list"}, want: "List all AppImages."},
+			{name: "help command", args: []string{"help", "list"}, want: "List installed AppImages"},
 			{name: "version", args: []string{"--version"}, want: "dev"},
-			{name: "command help", args: []string{"list", "--help"}, want: "List all AppImages."},
+			{name: "command help", args: []string{"list", "--help"}, want: "List installed AppImages"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				result := runCLI(t, binary, env, tc.args...)

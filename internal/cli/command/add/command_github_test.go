@@ -11,8 +11,21 @@ import (
 	"github.com/slobbe/appimage-manager/internal/cli/clienv"
 )
 
+func TestCommandRequiresPathOrGitHub(t *testing.T) {
+	cmd := NewCommand(clienv.New(&bytes.Buffer{}, &bytes.Buffer{}), &fakeService{})
+	if err := cmd.Args(cmd, nil); err == nil || !strings.Contains(err.Error(), "AppImage path") || !strings.Contains(err.Error(), "--github owner/repo") {
+		t.Fatalf("missing source error = %v", err)
+	}
+	for _, example := range []string{"aim add ./Example.AppImage", "aim add --github owner/repo"} {
+		if !strings.Contains(cmd.Example, example) {
+			t.Errorf("missing example %q", example)
+		}
+	}
+}
+
 func TestCommandPassesGitHubAssetPattern(t *testing.T) {
 	service := &fakeService{}
+	service.result.App.Name = "Example App"
 	stdout := &bytes.Buffer{}
 	stderr := &bytes.Buffer{}
 	cmd := NewCommand(clienv.New(stdout, stderr), service)
@@ -24,6 +37,9 @@ func TestCommandPassesGitHubAssetPattern(t *testing.T) {
 		t.Fatalf("ExecuteContext() error = %v", err)
 	}
 
+	if got, want := stdout.String(), "✓ Installed Example App\n"; got != want {
+		t.Fatalf("stdout = %q, want %q", got, want)
+	}
 	if got, want := service.addReq.GitHubRepo, "owner/repo"; got != want {
 		t.Fatalf("AddRequest.GitHubRepo = %q, want %q", got, want)
 	}
@@ -153,11 +169,12 @@ func TestCommandRejectsTagPatternWithoutGitHub(t *testing.T) {
 
 type fakeService struct {
 	addReq app.AddRequest
+	result app.AddResult
 }
 
 var _ service = (*fakeService)(nil)
 
 func (s *fakeService) Add(ctx context.Context, req app.AddRequest) (app.AddResult, error) {
 	s.addReq = req
-	return app.AddResult{}, nil
+	return s.result, nil
 }

@@ -28,7 +28,7 @@ func ConfirmYesNo(ctx context.Context, in io.Reader, out io.Writer, question str
 		return false, fmt.Errorf("confirmation required in non-interactive mode; rerun with --yes")
 	}
 
-	if _, err := fmt.Fprint(out, question); err != nil {
+	if _, err := fmt.Fprint(out, question, " [y/N] "); err != nil {
 		return false, err
 	}
 

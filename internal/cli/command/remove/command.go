@@ -6,7 +6,6 @@ import (
 	"io"
 
 	"github.com/slobbe/appimage-manager/internal/app"
-	"github.com/slobbe/appimage-manager/internal/cli/activity"
 	"github.com/slobbe/appimage-manager/internal/cli/clienv"
 	"github.com/slobbe/appimage-manager/internal/cli/output"
 
@@ -19,13 +18,18 @@ type service interface {
 
 func NewCommand(rt *clienv.Runtime, service service) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:     "remove <appimage>",
+		Use:     "remove <app-id>",
 		Aliases: []string{"rm"},
-		Short:   "Remove an AppImage",
-		Long:    "Remove an AppImage.",
-		Args:    cobra.ExactArgs(1),
+		Short:   "Remove an installed AppImage by ID",
+		Example: "  aim remove example",
+		Args: func(cmd *cobra.Command, args []string) error {
+			if len(args) != 1 {
+				return fmt.Errorf("provide one app ID; run 'aim list' to see installed AppImages")
+			}
+			return nil
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			reporter := activity.NewReporter(cmd.ErrOrStderr(), rt.ActivityEnabled(cmd.ErrOrStderr()))
+			reporter := rt.NewReporter(cmd.ErrOrStderr())
 
 			req := app.RemoveRequest{
 				Name:     args[0],
@@ -51,7 +55,7 @@ func NewCommand(rt *clienv.Runtime, service service) *cobra.Command {
 					Name:   req.Name,
 				},
 				func(w io.Writer) error {
-					_, err := fmt.Fprintln(w, rt.Success(w, fmt.Sprintf("Successfully removed %s!", req.Name)))
+					_, err := fmt.Fprintln(w, rt.Success(w, "Removed "+req.Name))
 					return err
 				},
 			)

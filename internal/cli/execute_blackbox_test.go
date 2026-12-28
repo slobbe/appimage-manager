@@ -20,7 +20,7 @@ func TestExecuteSeparatesCommandOutputAndErrors(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("exit code = %d, want 0; stderr = %q", code, stderr)
 		}
-		if !strings.Contains(stdout, "Usage:") || !strings.Contains(stdout, "Available Commands:") {
+		if !strings.Contains(stdout, "Usage:") || !strings.Contains(stdout, "Manage AppImages:") || !strings.Contains(stdout, "Updates:") || !strings.Contains(stdout, "Utilities:") || !strings.Contains(stdout, "aim add --github owner/repo") {
 			t.Fatalf("stdout = %q, want root help", stdout)
 		}
 		if stderr != "" {
@@ -96,7 +96,7 @@ func TestExecuteHonorsCancellation(t *testing.T) {
 	if stdout != "" {
 		t.Fatalf("stdout = %q, want empty", stdout)
 	}
-	if stderr != context.Canceled.Error()+"\n" {
+	if stderr != "error: "+context.Canceled.Error()+"\n" {
 		t.Fatalf("stderr = %q, want cancellation error", stderr)
 	}
 }
@@ -144,10 +144,10 @@ func TestExecuteHumanUpdateOutcomesAreAccurate(t *testing.T) {
 		if code != clienv.ExitSuccess {
 			t.Fatalf("exit code = %d, want success", code)
 		}
-		if !strings.Contains(stdout, "No supported update source") || strings.Contains(stdout, "up-to-date") {
+		if !strings.Contains(stdout, "1 skipped") || strings.Contains(stdout, "up to date") {
 			t.Fatalf("stdout = %q, want explicit skipped result", stdout)
 		}
-		if !strings.Contains(stderr, "unsupported_update_source") {
+		if !strings.Contains(stderr, "warning: skipped example: unsupported update source (zsync)") {
 			t.Fatalf("stderr = %q, want skip reason", stderr)
 		}
 	})
@@ -162,7 +162,7 @@ func TestExecuteHumanUpdateOutcomesAreAccurate(t *testing.T) {
 		if code != clienv.ExitFailure {
 			t.Fatalf("exit code = %d, want failure", code)
 		}
-		if !strings.Contains(stdout, "No updates were applied") ||
+		if !strings.Contains(stdout, "No updates applied, 1 failed") ||
 			strings.Contains(stdout, "canceled") ||
 			strings.Contains(stdout, "Successfully") {
 			t.Fatalf("stdout = %q, want accurate failure result", stdout)
@@ -185,8 +185,8 @@ func TestExecuteDoesNotLeakGlobalFlagsBetweenRuns(t *testing.T) {
 	if code != 0 || textErr != "" {
 		t.Fatalf("text run = (%d, %q, %q), want success", code, textOut, textErr)
 	}
-	if json.Valid([]byte(textOut)) || !strings.Contains(textOut, "ID") {
-		t.Fatalf("second stdout = %q, want text table unaffected by first run", textOut)
+	if json.Valid([]byte(textOut)) || !strings.Contains(textOut, "No AppImages installed.") {
+		t.Fatalf("second stdout = %q, want empty state unaffected by first run", textOut)
 	}
 }
 
@@ -202,6 +202,45 @@ type listService struct {
 	result app.ListResult
 	err    error
 	list   func(context.Context, app.ListRequest) (app.ListResult, error)
+}
+
+type missingAppService struct{ listService }
+
+func (*missingAppService) Remove(context.Context, app.RemoveRequest) error {
+	return app.ErrAppNotFound
+}
+
+func TestMissingAppGuidance(t *testing.T) {
+	svc := &missingAppService{}
+	svc.result.Items = []app.ListItem{{ID: "obsidian"}}
+	for _, id := range []string{"obisdian", "obsidain", "obsidion", "obsidan", "obssidian"} {
+		code, out, diag := execute(t, t.Context(), []string{"remove", id}, svc)
+		if code != clienv.ExitFailure || out != "" || !strings.Contains(diag, "Did you mean obsidian?") {
+			t.Fatalf("%s: exit=%d stdout=%q stderr=%q", id, code, out, diag)
+		}
+	}
+	svc.result.Items = append(svc.result.Items, app.ListItem{ID: "obsidien"})
+	_, _, diag := execute(t, t.Context(), []string{"remove", "obsidion"}, svc)
+	if !strings.Contains(diag, "aim list") || strings.Contains(diag, "Did you mean") {
+		t.Fatalf("ambiguous typo: %q", diag)
+	}
+	svc.list = func(context.Context, app.ListRequest) (app.ListResult, error) {
+		t.Fatal("JSON must not look up suggestions")
+		return app.ListResult{}, nil
+	}
+	_, _, diag = execute(t, t.Context(), []string{"--json", "--color=always", "remove", "obisdian"}, svc)
+	if diag != "app not found\n" {
+		t.Fatalf("JSON diagnostic: %q", diag)
+	}
+}
+
+func TestUsageHintAndColor(t *testing.T) {
+	for _, color := range []string{"always", "never"} {
+		code, out, diag := execute(t, t.Context(), []string{"--color=" + color, "remove"}, &listService{})
+		if code != clienv.ExitUsage || out != "" || !strings.Contains(diag, "aim remove <app-id>") || strings.Contains(diag, "Global Flags:") || strings.Contains(diag, "\x1b[") != (color == "always") {
+			t.Fatalf("%s: exit=%d stdout=%q stderr=%q", color, code, out, diag)
+		}
+	}
 }
 
 type updateService struct {

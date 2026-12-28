@@ -34,9 +34,9 @@ func TestColorPolicy(t *testing.T) {
 					return tt.tty
 				},
 			}
-			got := policy.Success(writer, tt.mode, tt.json, "ok")
+			got := policy.Style(writer, tt.mode, tt.json, Green, "ok")
 			if strings.Contains(got, "\033[") != tt.wantColor {
-				t.Fatalf("Success() = %q, want color %t", got, tt.wantColor)
+				t.Fatalf("Style() = %q, want color %t", got, tt.wantColor)
 			}
 		})
 	}

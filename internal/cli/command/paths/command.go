@@ -18,10 +18,11 @@ type service interface {
 
 func NewCommand(rt *clienv.Runtime, service service) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "paths",
-		Short: "Show aim paths",
-		Long:  "Show the config, AppImage, desktop entry, and icon paths used by aim.",
-		Args:  cobra.NoArgs,
+		Use:     "paths",
+		Short:   "Show configuration and storage paths",
+		Long:    "Show the config, AppImage, desktop entry, and icon paths used by aim.",
+		Example: "  aim paths\n  aim paths --json",
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			result, err := service.Paths(cmd.Context(), app.PathsRequest{})
 			if err != nil {
@@ -35,11 +36,11 @@ func NewCommand(rt *clienv.Runtime, service service) *cobra.Command {
 				func(w io.Writer) error {
 					_, err := fmt.Fprintf(
 						w,
-						"Config file:  %s\nAppImage dir: %s\nDesktop dir:  %s\nIcon dir:     %s\n",
-						result.ConfigFile,
-						result.AppImageDir,
-						result.DesktopDir,
-						result.IconDir,
+						"%s  %s\n%s %s\n%s  %s\n%s     %s\n",
+						rt.Muted(w, "Config file:"), result.ConfigFile,
+						rt.Muted(w, "AppImage dir:"), result.AppImageDir,
+						rt.Muted(w, "Desktop dir:"), result.DesktopDir,
+						rt.Muted(w, "Icon dir:"), result.IconDir,
 					)
 					return err
 				},

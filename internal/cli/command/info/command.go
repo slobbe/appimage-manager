@@ -19,9 +19,17 @@ type service interface {
 func NewCommand(rt *clienv.Runtime, service service) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "info <app-id|path>",
-		Short: "Get information about an AppImage",
-		Long:  "Get information about an integrated AppImage by app ID or inspect a local AppImage file. Local inspection extracts AppImage metadata by executing the AppImage's extraction/update-info modes; inspect only AppImages you trust.",
-		Args:  cobra.ExactArgs(1),
+		Short: "Show details for an installed or local AppImage",
+		Long: `Show an installed AppImage by ID or inspect a local AppImage file by path.
+Local inspection reads metadata by executing the AppImage. Only inspect AppImages you trust.`,
+		Example: `  aim info example
+  aim info ./Example.AppImage`,
+		Args: func(cmd *cobra.Command, args []string) error {
+			if len(args) != 1 {
+				return fmt.Errorf("provide one app ID or AppImage path; run 'aim list' to see installed AppImages")
+			}
+			return nil
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			req := app.InfoRequest{
 				Target: args[0],
@@ -47,8 +55,11 @@ func NewCommand(rt *clienv.Runtime, service service) *cobra.Command {
 }
 
 func writeInfo(w io.Writer, result app.InfoResult, rt *clienv.Runtime) error {
-	writer := &infoWriter{w: w}
+	writer := &infoWriter{w: w, rt: rt}
 	writer.line(rt.Emphasis(w, title(result)))
+	if result.ID != "" {
+		writer.field("ID:", result.ID)
+	}
 	writeInstallationStatus(writer, result)
 	writer.field("Exec path:", result.ExecPath)
 	writeSource(writer, result)
@@ -58,6 +69,7 @@ func writeInfo(w io.Writer, result app.InfoResult, rt *clienv.Runtime) error {
 
 type infoWriter struct {
 	w   io.Writer
+	rt  *clienv.Runtime
 	err error
 }
 
@@ -69,7 +81,7 @@ func (w *infoWriter) line(value string) {
 
 func (w *infoWriter) field(label string, value any) {
 	if w.err == nil {
-		_, w.err = fmt.Fprintf(w.w, "%-17s %v\n", label, value)
+		_, w.err = fmt.Fprintf(w.w, "%s %v\n", w.rt.Muted(w.w, fmt.Sprintf("%-17s", label)), value)
 	}
 }
 
@@ -87,11 +99,7 @@ func title(result app.InfoResult) string {
 		version = "unknown"
 	}
 
-	if result.ID == "" {
-		return fmt.Sprintf("%s (v%s)", result.Name, version)
-	}
-
-	return fmt.Sprintf("[%s] %s (v%s)", result.ID, result.Name, version)
+	return result.Name + " " + version
 }
 
 func writeSource(w *infoWriter, info app.InfoResult) {
@@ -106,7 +114,7 @@ func writeSource(w *infoWriter, info app.InfoResult) {
 	case "local":
 		w.field("Original file:", source.LocalFile.Path)
 		if !source.LocalFile.IntegratedAt.IsZero() {
-			w.field("Integrated at:", output.FormatSourceTime(source.LocalFile.IntegratedAt))
+			w.field("Installed at:", output.FormatSourceTime(source.LocalFile.IntegratedAt))
 		}
 	case "github":
 		w.field("Repository:", source.GitHubRelease.Repo)

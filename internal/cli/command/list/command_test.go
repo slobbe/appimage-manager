@@ -41,6 +41,37 @@ func TestCommandCallsServiceAndPrintsTextList(t *testing.T) {
 	}
 }
 
+func TestEmptyList(t *testing.T) {
+	for _, tc := range []struct {
+		json bool
+		want string
+	}{
+		{false, "No AppImages installed.\nRun aim add ./Example.AppImage to install one."},
+		{true, `{"items":[]}`},
+	} {
+		stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
+		rt := clienv.New(stdout, stderr)
+		rt.Config.JSON = tc.json
+		cmd := NewCommand(rt, &fakeService{listResult: app.ListResult{Items: []app.ListItem{}}})
+		cmd.SetOut(stdout)
+		cmd.SetErr(stderr)
+		cmd.SetArgs([]string{})
+		if err := cmd.Execute(); err != nil {
+			t.Fatal(err)
+		}
+		if tc.json {
+			var compact bytes.Buffer
+			if err := json.Compact(&compact, stdout.Bytes()); err != nil {
+				t.Fatal(err)
+			}
+			stdout = &compact
+		}
+		if got := strings.TrimSpace(stdout.String()); got != tc.want {
+			t.Errorf("stdout = %q, want %q", got, tc.want)
+		}
+	}
+}
+
 func TestCommandPrintsJSONList(t *testing.T) {
 	service := &fakeService{
 		listResult: app.ListResult{Items: []app.ListItem{

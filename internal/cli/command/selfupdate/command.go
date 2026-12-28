@@ -6,7 +6,6 @@ import (
 	"io"
 
 	"github.com/slobbe/appimage-manager/internal/app"
-	"github.com/slobbe/appimage-manager/internal/cli/activity"
 	"github.com/slobbe/appimage-manager/internal/cli/clienv"
 	"github.com/slobbe/appimage-manager/internal/cli/output"
 	"github.com/slobbe/appimage-manager/internal/cli/prompt"
@@ -24,15 +23,19 @@ func NewCommand(rt *clienv.Runtime, service service) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "selfupdate",
 		Short: "Update aim itself",
-		Long:  "Update the aim CLI.",
-		Args:  cobra.NoArgs,
+		Long:  "Check for a newer version of aim and confirm before installing it.",
+		Example: `  aim selfupdate
+  aim selfupdate --prerelease
+  aim selfupdate --yes`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			reporter := activity.NewReporter(cmd.ErrOrStderr(), rt.ActivityEnabled(cmd.ErrOrStderr()))
+			reporter := rt.NewReporter(cmd.ErrOrStderr())
 
 			req := app.SelfUpdateRequest{
 				Prerelease: prerelease,
 				Activity:   reporter,
 				Confirmation: selfUpdatePrompter{
+					rt:  rt,
 					in:  cmd.InOrStdin(),
 					out: confirmationOutput(cmd, rt.Config.JSON),
 					options: prompt.ConfirmOptions{
@@ -67,14 +70,14 @@ func NewCommand(rt *clienv.Runtime, service service) *cobra.Command {
 				},
 				func(w io.Writer) error {
 					if !result.Applied {
-						_, err := fmt.Fprintln(w, "Self-update canceled")
+						_, err := fmt.Fprintln(w, rt.Muted(w, "Self-update canceled"))
 						return err
 					}
 					if result.Update.CurrentVersion == result.Update.NewVersion {
-						_, err := fmt.Fprintln(w, rt.Success(w, fmt.Sprintf("aim is already up-to-date (%s).", result.Update.NewVersion)))
+						_, err := fmt.Fprintln(w, rt.Muted(w, fmt.Sprintf("aim %s is up to date", result.Update.NewVersion)))
 						return err
 					}
-					_, err := fmt.Fprintln(w, rt.Success(w, fmt.Sprintf("Successfully updated aim to %s!", result.Update.NewVersion)))
+					_, err := fmt.Fprintln(w, rt.Success(w, fmt.Sprintf("Updated aim to %s", result.Update.NewVersion)))
 					return err
 				},
 			)
@@ -97,14 +100,19 @@ func selfUpdateStatus(result app.SelfUpdateResult) string {
 }
 
 type selfUpdatePrompter struct {
+	rt      *clienv.Runtime
 	in      io.Reader
 	out     io.Writer
 	options prompt.ConfirmOptions
 }
 
 func (p selfUpdatePrompter) ConfirmSelfUpdate(ctx context.Context, update app.SelfUpdateCandidate) (bool, error) {
-	question := fmt.Sprintf("Update aim from %s to %s? (y/n) ", update.CurrentVersion, update.NewVersion)
-	return prompt.ConfirmYesNo(ctx, p.in, p.out, question, p.options)
+	if p.options.RequiresInput() {
+		if _, err := fmt.Fprintf(p.out, "aim  %s → %s\n", update.CurrentVersion, p.rt.Accent(p.out, update.NewVersion)); err != nil {
+			return false, err
+		}
+	}
+	return prompt.ConfirmYesNo(ctx, p.in, p.out, "Update aim?", p.options)
 }
 
 func confirmationOutput(cmd *cobra.Command, jsonOutput bool) io.Writer {

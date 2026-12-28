@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/slobbe/appimage-manager/internal/app"
-	"github.com/slobbe/appimage-manager/internal/cli/activity"
 	"github.com/slobbe/appimage-manager/internal/cli/clienv"
 	"github.com/slobbe/appimage-manager/internal/cli/output"
 
@@ -23,22 +22,38 @@ func NewCommand(rt *clienv.Runtime, service service) *cobra.Command {
 	var newID, githubRepo, assetPattern, tagPattern, prerelease string
 	var clearExclude, clearPrefer bool
 
+	exclusive := [][]string{
+		{"id", "auto-id"}, {"github", "embedded", "clear-source"},
+		{"exclude", "clear-exclude"}, {"prefer", "clear-prefer"},
+	}
 	cmd := &cobra.Command{
-		Use:   "edit <current-id>",
-		Short: "Edit an integrated app ID or update source",
-		Long: `Edit the ID, update source, or GitHub filters of an integrated app without prompting.
+		Use:   "edit <app-id>",
+		Short: "Change an installed AppImage's ID or update source",
+		Long: `Change an installed AppImage's ID, update source, or GitHub filters without prompting.
+Specify at least one edit option.
 
 --github replaces the entire update source, even for the same repository.
-Without a replacement option, filter flags edit the saved GitHub source.
-Omitted filters keep their saved values when editing that source.`,
+When editing the saved GitHub source, omitted filters keep their values.
+Use case-sensitive shell-style patterns such as '*.AppImage'. Quote them to prevent shell expansion.`,
+		Example: `  aim edit example --id example-beta
+  aim edit example --github owner/repo --asset '*x86_64.AppImage'
+  aim edit example --clear-prefer`,
 		Args: func(cmd *cobra.Command, args []string) error {
-			if err := cobra.ExactArgs(1)(cmd, args); err != nil {
-				return err
+			if len(args) != 1 || strings.TrimSpace(args[0]) == "" {
+				return fmt.Errorf("provide one app ID; run 'aim list' to see installed AppImages")
 			}
-			if strings.TrimSpace(args[0]) == "" {
-				return fmt.Errorf("app id is required")
+			for _, group := range exclusive {
+				var first string
+				for _, flag := range group {
+					if cmd.Flags().Changed(flag) {
+						if first != "" {
+							return fmt.Errorf("--%s cannot be combined with --%s", first, flag)
+						}
+						first = flag
+					}
+				}
 			}
-			return cmd.ValidateFlagGroups()
+			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			req := options
@@ -63,7 +78,7 @@ Omitted filters keep their saved values when editing that source.`,
 				return clienv.UsageError(err)
 			}
 
-			reporter := activity.NewReporter(cmd.ErrOrStderr(), rt.ActivityEnabled(cmd.ErrOrStderr()))
+			reporter := rt.NewReporter(cmd.ErrOrStderr())
 			req.Activity = reporter
 			result, err := service.EditApp(cmd.Context(), req)
 			reporter.Wait()
@@ -80,17 +95,16 @@ Omitted filters keep their saved values when editing that source.`,
 	flags.StringVar(&githubRepo, "github", "", "replace the update source with a GitHub repository in owner/repo format")
 	flags.BoolVar(&options.Embedded, "embedded", false, "replace the update source with embedded AppImage update information")
 	flags.BoolVar(&options.ClearSource, "clear-source", false, "remove the saved update source")
-	flags.StringVar(&assetPattern, "asset", "", "match GitHub AppImage asset names using filepath.Match syntax; use an empty value to clear")
-	flags.StringVar(&tagPattern, "tag-pattern", "", "match GitHub release tags using case-sensitive filepath.Match syntax; use an empty value to clear")
-	flags.StringVar(&prerelease, "prerelease", "", "include GitHub prereleases with --prerelease=true or exclude them with --prerelease=false")
-	flags.StringArrayVar(&options.AssetExcludePatterns, "exclude", nil, "replace the GitHub asset exclusion list (repeatable, filepath.Match syntax)")
-	flags.StringArrayVar(&options.AssetPreferPatterns, "prefer", nil, "replace the GitHub asset preference list in order (repeatable, filepath.Match syntax)")
+	flags.StringVar(&assetPattern, "asset", "", "match asset names by `pattern` (empty to clear)")
+	flags.StringVar(&tagPattern, "tag-pattern", "", "match release tags by `pattern` (empty to clear)")
+	flags.StringVar(&prerelease, "prerelease", "", "include GitHub prereleases (`true|false`)")
+	flags.StringArrayVar(&options.AssetExcludePatterns, "exclude", nil, "replace asset exclusions by `pattern` (repeatable)")
+	flags.StringArrayVar(&options.AssetPreferPatterns, "prefer", nil, "replace asset preferences by `pattern` (repeatable, in order)")
 	flags.BoolVar(&clearExclude, "clear-exclude", false, "clear the GitHub asset exclusion list")
 	flags.BoolVar(&clearPrefer, "clear-prefer", false, "clear the GitHub asset preference list")
-	cmd.MarkFlagsMutuallyExclusive("id", "auto-id")
-	cmd.MarkFlagsMutuallyExclusive("github", "embedded", "clear-source")
-	cmd.MarkFlagsMutuallyExclusive("exclude", "clear-exclude")
-	cmd.MarkFlagsMutuallyExclusive("prefer", "clear-prefer")
+	for _, group := range exclusive {
+		cmd.MarkFlagsMutuallyExclusive(group...)
+	}
 
 	return cmd
 }
@@ -132,14 +146,14 @@ func validateOptions(cmd *cobra.Command, req app.EditAppRequest) error {
 	if req.NewID == nil && !req.AutoID && req.GitHubRepo == nil && !req.Embedded && !req.ClearSource &&
 		req.AssetPattern == nil && req.TagPattern == nil && req.Prerelease == nil &&
 		req.AssetExcludePatterns == nil && req.AssetPreferPatterns == nil {
-		return fmt.Errorf("specify at least one edit option")
+		return fmt.Errorf("specify at least one edit option, for example --id new-id")
 	}
 	return nil
 }
 
 func writeResult(cmd *cobra.Command, rt *clienv.Runtime, result app.EditAppResult) error {
 	if !rt.Config.JSON {
-		if err := output.WriteWarnings(cmd.ErrOrStderr(), result.Warnings); err != nil {
+		if err := output.WriteWarnings(rt, cmd.ErrOrStderr(), result.Warnings); err != nil {
 			return err
 		}
 	}
@@ -169,11 +183,14 @@ func writeResult(cmd *cobra.Command, rt *clienv.Runtime, result app.EditAppResul
 			_, err := fmt.Fprintf(w, "No changes for %s.\n", result.ID)
 			return err
 		}
-		message := fmt.Sprintf("Edited %s", result.ID)
+		message := fmt.Sprintf("Changed update source for %s", result.ID)
 		if result.PreviousID != "" {
-			message += fmt.Sprintf(" (previous ID: %s)", result.PreviousID)
+			message = fmt.Sprintf("Renamed %s → %s", result.PreviousID, result.ID)
+			if len(result.ChangedFields) > 1 {
+				message += " and changed its update source"
+			}
 		}
-		message += ". Changed fields: " + strings.Join(result.ChangedFields, ", ") + "."
+
 		_, err := fmt.Fprintln(w, rt.Success(w, message))
 		return err
 	})

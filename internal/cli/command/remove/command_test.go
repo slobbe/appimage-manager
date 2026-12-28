@@ -29,8 +29,8 @@ func TestCommandRequiresExactlyOneArg(t *testing.T) {
 			cmd.SetErr(stderr)
 			cmd.SetArgs(tc.args)
 
-			if err := cmd.ExecuteContext(context.Background()); err == nil {
-				t.Fatal("ExecuteContext() error = nil, want arg validation error")
+			if err := cmd.ExecuteContext(context.Background()); err == nil || !strings.Contains(err.Error(), "app ID") || !strings.Contains(err.Error(), "aim list") {
+				t.Fatalf("expected app ID guidance, got %v", err)
 			}
 			if service.removeCalled {
 				t.Fatal("service.Remove was called for invalid args")
@@ -58,7 +58,7 @@ func TestCommandPassesNameAndPrintsTextSuccess(t *testing.T) {
 	if service.removeReq.Activity == nil {
 		t.Fatal("RemoveRequest.Activity = nil, want reporter")
 	}
-	if !strings.Contains(stdout.String(), "Successfully removed example-app!") {
+	if stdout.String() != "✓ Removed example-app\n" {
 		t.Fatalf("stdout = %q, want success message", stdout.String())
 	}
 }

@@ -32,7 +32,7 @@ func TestCommandPassesPrereleaseFlag(t *testing.T) {
 	if !service.selfUpdateReq.Prerelease {
 		t.Fatal("SelfUpdateRequest.Prerelease = false, want true")
 	}
-	if !strings.Contains(stdout.String(), "Successfully updated aim to 0.18.0-beta.1!") {
+	if !strings.Contains(stdout.String(), "aim  0.17.0 → 0.18.0-beta.1\nUpdate aim? [y/N] \n✓ Updated aim to 0.18.0-beta.1") {
 		t.Fatalf("stdout = %q, want prerelease success", stdout.String())
 	}
 }
@@ -54,7 +54,7 @@ func TestCommandPrintsAlreadyUpToDate(t *testing.T) {
 	if err := cmd.ExecuteContext(context.Background()); err != nil {
 		t.Fatalf("ExecuteContext() error = %v", err)
 	}
-	if !strings.Contains(stdout.String(), "aim is already up-to-date (0.18.0).") {
+	if !strings.Contains(stdout.String(), "aim 0.18.0 is up to date") {
 		t.Fatalf("stdout = %q, want up-to-date message", stdout.String())
 	}
 }
@@ -87,10 +87,10 @@ func TestCommandJSONStillRequiresConfirmation(t *testing.T) {
 	if payload.Applied {
 		t.Fatal("payload.Applied = true, want false after rejecting JSON-mode confirmation")
 	}
-	if strings.Contains(stdout.String(), "(y/n)") {
+	if strings.Contains(stdout.String(), "[y/N]") {
 		t.Fatalf("stdout = %q, want JSON only", stdout.String())
 	}
-	if !strings.Contains(stderr.String(), "Update aim from 0.17.0 to 0.18.0? (y/n)") {
+	if !strings.Contains(stderr.String(), "aim  0.17.0 → 0.18.0\nUpdate aim? [y/N]") {
 		t.Fatalf("stderr = %q, want confirmation prompt", stderr.String())
 	}
 }
@@ -117,8 +117,8 @@ func TestCommandYesAutoConfirmsInNonInteractiveMode(t *testing.T) {
 	if !service.selfUpdateResult.Applied {
 		t.Fatal("self-update not applied with --yes --non-interactive")
 	}
-	if strings.Contains(stdout.String(), "(y/n)") {
-		t.Fatalf("stdout = %q, want no prompt", stdout.String())
+	if stdout.String() != "✓ Updated aim to 0.18.0\n" {
+		t.Fatalf("stdout = %q, want only the summary with --yes", stdout.String())
 	}
 }
 
@@ -167,7 +167,7 @@ func TestCommandNonInteractiveAllowsAlreadyUpToDateResult(t *testing.T) {
 	if err := cmd.ExecuteContext(context.Background()); err != nil {
 		t.Fatalf("ExecuteContext() error = %v", err)
 	}
-	if !strings.Contains(stdout.String(), "already up-to-date") {
+	if !strings.Contains(stdout.String(), "is up to date") {
 		t.Fatalf("stdout = %q, want already up-to-date result", stdout.String())
 	}
 }

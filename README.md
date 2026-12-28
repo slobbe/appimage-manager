@@ -1,6 +1,6 @@
 # AppImage Manager (`aim`)
 
-A CLI to install, integrate, inspect, and update AppImages on Linux.
+A CLI to install, inspect, and update AppImages on Linux.
 
 [![release](https://img.shields.io/github/v/release/slobbe/appimage-manager?label=aim)](https://github.com/slobbe/appimage-manager/releases) [![license](https://img.shields.io/github/license/slobbe/appimage-manager)](LICENSE) [![go version](https://img.shields.io/github/go-mod/go-version/slobbe/appimage-manager?logo=go&color=03AAD3)](go.mod) [![ci status](https://github.com/slobbe/appimage-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/slobbe/appimage-manager/actions/workflows/ci.yml)
 
@@ -117,7 +117,7 @@ aim selfupdate --prerelease
 
 ```sh
 aim list                # list all managed AppImages
-aim info example-app    # inspect an AppImage or integrated app
+aim info example-app    # inspect an installed app by ID
 aim paths               # show aim's config/storage/cache paths
 aim diagnose            # check host FUSE compatibility
 aim --help              # show help for aim
@@ -126,7 +126,8 @@ man aim                 # show man page for aim
 
 ### Global flags
 
-- `--yes`: automatically confirm mutation prompts
+- `--json`: write command results as JSON
+- `--yes`: skip confirmation prompts
 - `--non-interactive`: fail instead of prompting for input
 - `--color=auto|always|never`: control color in human-readable output
 

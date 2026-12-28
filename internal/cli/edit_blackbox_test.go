@@ -57,23 +57,23 @@ func TestExecuteEditRejectsInvalidInput(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"edit"}, "accepts 1 arg"},
-		{[]string{"edit", " "}, "app id is required"},
-		{[]string{"edit", "old", "extra"}, "accepts 1 arg"},
+		{[]string{"edit"}, "provide one app ID"},
+		{[]string{"edit", " "}, "provide one app ID"},
+		{[]string{"edit", "old", "extra"}, "provide one app ID"},
 		{[]string{"edit", "old", "--json"}, "specify at least one edit option"},
 		{[]string{"edit", "old", "--id="}, "--id must not be empty"},
 		{[]string{"edit", "old", "--github="}, "owner/repo"},
-		{[]string{"edit", "old", "--id=new", "--auto-id"}, "none of the others"},
-		{[]string{"edit", "old", "--github=owner/repo", "--embedded"}, "none of the others"},
-		{[]string{"edit", "old", "--github=owner/repo", "--clear-source"}, "none of the others"},
-		{[]string{"edit", "old", "--embedded", "--clear-source"}, "none of the others"},
+		{[]string{"edit", "old", "--id=new", "--auto-id"}, "cannot be combined"},
+		{[]string{"edit", "old", "--github=owner/repo", "--embedded"}, "cannot be combined"},
+		{[]string{"edit", "old", "--github=owner/repo", "--clear-source"}, "cannot be combined"},
+		{[]string{"edit", "old", "--embedded", "--clear-source"}, "cannot be combined"},
 		{[]string{"edit", "old", "--embedded", "--asset="}, "--asset cannot be combined"},
 		{[]string{"edit", "old", "--clear-source", "--prerelease=false"}, "--prerelease cannot be combined"},
 		{[]string{"edit", "old", "--prerelease"}, "flag needs an argument: --prerelease"},
 		{[]string{"edit", "old", "--prerelease=yes"}, "--prerelease must be true or false"},
 		{[]string{"edit", "old", "--clear-source", "--clear-prefer"}, "--clear-prefer cannot be combined"},
-		{[]string{"edit", "old", "--exclude=arm*", "--clear-exclude"}, "none of the others"},
-		{[]string{"edit", "old", "--prefer=x86*", "--clear-prefer"}, "none of the others"},
+		{[]string{"edit", "old", "--exclude=arm*", "--clear-exclude"}, "cannot be combined"},
+		{[]string{"edit", "old", "--prefer=x86*", "--clear-prefer"}, "cannot be combined"},
 		{[]string{"edit", "old", "--exclude="}, "--exclude pattern must not be empty"},
 		{[]string{"edit", "old", "--prefer=valid*", "--prefer= \t "}, "--prefer pattern must not be empty"},
 	} {
@@ -95,8 +95,8 @@ func TestExecuteEditOutput(t *testing.T) {
 	service := &editService{result: result}
 	args := []string{"edit", "old", "--id=new", "--clear-source"}
 	code, stdout, stderr := execute(t, t.Context(), args, service)
-	if code != clienv.ExitSuccess || stdout != "Edited new (previous ID: old). Changed fields: id, update_source.\n" ||
-		stderr != "Warning [new, cleanup]: could not remove old file\n" {
+	if code != clienv.ExitSuccess || stdout != "✓ Renamed old → new and changed its update source\n" ||
+		stderr != "warning: new: could not remove old file\n" {
 		t.Fatalf("text execute = (%d, %q, %q)", code, stdout, stderr)
 	}
 
@@ -131,7 +131,7 @@ func TestExecuteEditOutput(t *testing.T) {
 func TestEditReplacesLegacyCommandsInHelpAndManPages(t *testing.T) {
 	service := &editService{}
 	code, stdout, stderr := execute(t, t.Context(), []string{"help", "edit"}, service)
-	if code != clienv.ExitSuccess || stderr != "" || !strings.Contains(stdout, "aim edit <current-id>") {
+	if code != clienv.ExitSuccess || stderr != "" || !strings.Contains(stdout, "aim edit <app-id>") {
 		t.Fatalf("edit help = (%d, %q, %q)", code, stdout, stderr)
 	}
 

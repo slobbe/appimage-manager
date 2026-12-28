@@ -5,17 +5,16 @@ import (
 	"io"
 
 	"github.com/slobbe/appimage-manager/internal/app"
+	"github.com/slobbe/appimage-manager/internal/cli/clienv"
 )
 
-func WriteWarnings(w io.Writer, warnings []app.OperationWarning) error {
+func WriteWarnings(rt *clienv.Runtime, w io.Writer, warnings []app.OperationWarning) error {
 	for _, warning := range warnings {
-		if warning.AppID == "" {
-			if _, err := fmt.Fprintf(w, "Warning [%s]: %s\n", warning.Kind, warning.Error); err != nil {
-				return err
-			}
-			continue
+		message := warning.Error
+		if warning.AppID != "" {
+			message = warning.AppID + ": " + message
 		}
-		if _, err := fmt.Fprintf(w, "Warning [%s, %s]: %s\n", warning.AppID, warning.Kind, warning.Error); err != nil {
+		if _, err := fmt.Fprintln(w, rt.Warning(w, message)); err != nil {
 			return err
 		}
 	}

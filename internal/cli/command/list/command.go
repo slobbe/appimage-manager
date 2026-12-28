@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"unicode/utf8"
 
 	"github.com/slobbe/appimage-manager/internal/app"
 	"github.com/slobbe/appimage-manager/internal/cli/clienv"
@@ -20,9 +21,10 @@ func NewCommand(rt *clienv.Runtime, service service) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "list",
 		Aliases: []string{"ls"},
-		Short:   "List all AppImages",
-		Long:    "List all AppImages.",
-		Args:    cobra.NoArgs,
+		Short:   "List installed AppImages with their IDs and versions",
+		Example: `  aim list
+  aim list --json`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			result, err := service.List(cmd.Context(), app.ListRequest{})
 			if err != nil {
@@ -44,12 +46,16 @@ func NewCommand(rt *clienv.Runtime, service service) *cobra.Command {
 }
 
 func writeTable(w io.Writer, items []app.ListItem, rt *clienv.Runtime) error {
+	if len(items) == 0 {
+		return output.WriteNoApps(rt, w)
+	}
+
 	idWidth := len("ID")
 	nameWidth := len("Name")
 
 	for _, item := range items {
-		idWidth = max(idWidth, len(item.ID))
-		nameWidth = max(nameWidth, len(item.Name))
+		idWidth = max(idWidth, utf8.RuneCountInString(item.ID))
+		nameWidth = max(nameWidth, utf8.RuneCountInString(item.Name))
 	}
 
 	const gap = 2

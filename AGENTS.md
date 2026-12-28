@@ -59,6 +59,8 @@ internal/infra -> internal/cli
 
 ### CLI Layer Rules
 
+Follow the [CLI UX specification](docs/cli-ux.md) when adding or changing commands, help, output, progress, prompts, or errors. Test human and JSON output separately.
+
 `internal/cli` is responsible only for:
 
 - parsing commands, arguments, and flags

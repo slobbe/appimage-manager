@@ -6,431 +6,272 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/slobbe/appimage-manager/internal/app"
-
 	"golang.org/x/sys/unix"
 )
+
+const refreshInterval = 100 * time.Millisecond
 
 var spinnerFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
 
 type Reporter struct {
-	enabled bool
-	w       io.Writer
+	w            io.Writer
+	colorEnabled bool
+	done         chan struct{}
+	wg           sync.WaitGroup
 
-	mu       sync.Mutex
-	tasks    []*task
-	lines    int
-	frame    int
-	interval time.Duration
-
-	done chan struct{}
-	once sync.Once
-	wg   sync.WaitGroup
+	mu      sync.Mutex // protects task state and terminal writes together
+	stopped bool
+	tasks   []*task
+	lines   int
+	frame   int
 }
 
-func NewReporter(w io.Writer, enabled bool) *Reporter {
-	r := &Reporter{
-		enabled:  enabled,
-		w:        w,
-		interval: 100 * time.Millisecond,
-		done:     make(chan struct{}),
-	}
-
+// NewReporter expects the caller to enable activity only for interactive stderr.
+func NewReporter(w io.Writer, enabled, colorEnabled bool) *Reporter {
+	r := &Reporter{w: w, colorEnabled: colorEnabled, stopped: !enabled}
 	if enabled {
-		r.start()
+		r.done = make(chan struct{})
+		r.wg.Go(r.run)
 	}
-
 	return r
 }
 
 func (r *Reporter) Start(_ context.Context, activity app.Activity) app.ActivityTask {
-	if !r.enabled {
-		return noopTask{}
-	}
-
-	t := &task{
-		reporter: r,
-		activity: activity,
-		total:    activity.Total,
-		unit:     activity.Unit,
-	}
-
 	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.stopped {
+		return app.NoopActivityTask{}
+	}
+	t := &task{reporter: r, activity: activity, started: time.Now()}
 	r.tasks = append(r.tasks, t)
-	r.mu.Unlock()
-
 	return t
 }
 
+// Wait stops rendering and clears the display before the caller prints results.
 func (r *Reporter) Wait() {
-	if !r.enabled {
-		return
-	}
-
-	r.once.Do(func() {
-		close(r.done)
-		r.wg.Wait()
-
-		r.mu.Lock()
-		defer r.mu.Unlock()
-		r.clearLocked()
-	})
-}
-
-func (r *Reporter) start() {
-	r.wg.Add(1)
-
-	go func() {
-		defer r.wg.Done()
-
-		r.render()
-
-		ticker := time.NewTicker(r.interval)
-		defer ticker.Stop()
-
-		for {
-			select {
-			case <-r.done:
-				return
-			case <-ticker.C:
-				r.render()
-			}
-		}
-	}()
-}
-
-func (r *Reporter) render() {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	r.clearLocked()
-
-	active := r.activeTasksLocked()
-	if len(active) == 0 {
-		return
+	if !r.stopped {
+		r.stopped = true
+		close(r.done)
+		r.tasks = nil
+		r.renderLocked()
 	}
-
-	width := terminalWidth(r.w)
-	if width <= 0 {
-		width = 80
-	}
-
-	layout := progressLayoutFor(active, width)
-	for _, t := range active {
-		fmt.Fprintln(r.w, r.renderTaskLocked(t, width, layout))
-	}
-
-	r.lines = len(active)
-	r.frame++
+	r.mu.Unlock()
+	r.wg.Wait()
 }
 
-func (r *Reporter) activeTasksLocked() []*task {
-	active := make([]*task, 0, len(r.tasks))
-
-	for _, t := range r.tasks {
-		t.mu.Lock()
-		finished := t.finished
-		t.mu.Unlock()
-
-		if !finished {
-			active = append(active, t)
+func (r *Reporter) run() {
+	ticker := time.NewTicker(refreshInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-r.done:
+			return
+		case <-ticker.C:
+			r.mu.Lock()
+			r.renderLocked()
+			r.mu.Unlock()
 		}
 	}
-
-	return active
 }
 
-func (r *Reporter) renderTaskLocked(t *task, width int, layout progressLayout) string {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-
-	title := activityTitle(t.activity)
-	if t.total > 0 {
-		return fit(renderProgress(title, t.message, t.current, t.total, t.unit, width, layout), width)
+func (r *Reporter) renderLocked() {
+	var frame strings.Builder
+	if r.lines > 0 {
+		// The cursor stays on the last row, not on a blank line below it.
+		frame.WriteByte('\r')
+		if r.lines > 1 {
+			fmt.Fprintf(&frame, "\x1b[%dA", r.lines-1)
+		}
+		frame.WriteString("\x1b[J")
 	}
-
-	frame := spinnerFrames[r.frame%len(spinnerFrames)]
-	line := frame + " " + title
-	if t.message != "" {
-		line += " - " + t.message
+	if len(r.tasks) > 0 {
+		width := terminalWidth(r.w)
+		now := time.Now()
+		spinner := spinnerFrames[r.frame%len(spinnerFrames)]
+		if r.colorEnabled {
+			spinner = "\x1b[36m" + spinner + "\x1b[0m"
+		}
+		for i, t := range r.tasks {
+			if i > 0 {
+				frame.WriteString("\r\n")
+			}
+			frame.WriteString(t.line(width, spinner, now))
+		}
+		r.frame++
 	}
+	r.lines = len(r.tasks)
+	if frame.Len() > 0 {
+		io.WriteString(r.w, frame.String())
+	}
+}
 
-	return fit(line, width)
+func terminalWidth(w io.Writer) int {
+	if file, ok := w.(*os.File); ok {
+		size, err := unix.IoctlGetWinsize(int(file.Fd()), unix.TIOCGWINSZ)
+		if err == nil && size.Col > 0 {
+			return max(1, int(size.Col)-1)
+		}
+	}
+	return 80
 }
 
 func activityTitle(activity app.Activity) string {
 	switch activity.Kind {
 	case app.ActivityKindCheckingGitHub:
-		return "Checking " + activity.Repo + " on GitHub ..."
+		return "Checking " + activity.Repo + " on GitHub"
 	case app.ActivityKindIntegrating:
-		return "Integrating " + filepath.Base(activity.Path)
+		return "Installing " + filepath.Base(activity.Path)
 	case app.ActivityKindRemoving:
-		return "Removing " + activity.AppID + " ..."
+		return "Removing " + activity.AppID
 	case app.ActivityKindCheckingUpdates:
-		return "Checking for updates ..."
+		return "Checking for updates"
 	case app.ActivityKindWaiting:
-		return "[" + activity.AppID + "]"
+		return "Updating aim"
 	case app.ActivityKindDownloading:
 		if activity.AppID != "" {
 			return "[" + activity.AppID + "] Downloading " + activity.AssetName
 		}
 		return "Downloading " + activity.AssetName
 	default:
-		return "Working ..."
+		return "Working"
 	}
-}
-
-type progressLayout struct {
-	prefixWidth   int
-	barWidth      int
-	progressWidth int
-}
-
-func progressLayoutFor(tasks []*task, width int) progressLayout {
-	layout := progressLayout{}
-
-	for _, task := range tasks {
-		task.mu.Lock()
-		if task.total <= 0 {
-			task.mu.Unlock()
-			continue
-		}
-
-		label := activityTitle(task.activity)
-		if task.message != "" {
-			label += " - " + task.message
-		}
-
-		_, progressWidth := progressLabel(task.current, task.total, task.unit)
-		layout.prefixWidth = max(layout.prefixWidth, runeLen(label)+1)
-		layout.progressWidth = max(layout.progressWidth, progressWidth)
-		task.mu.Unlock()
-	}
-
-	if layout.prefixWidth == 0 {
-		return layout
-	}
-
-	layout.barWidth = width - layout.prefixWidth - 1 - layout.progressWidth - 2
-	return layout
-}
-
-func renderProgress(title string, message string, current int64, total int64, unit app.ActivityUnit, width int, layout progressLayout) string {
-	if total <= 0 {
-		return title
-	}
-
-	if current < 0 {
-		current = 0
-	}
-	if current > total {
-		current = total
-	}
-
-	percent := float64(current) / float64(total)
-	progressText, progressWidth := progressLabel(current, total, unit)
-
-	label := title
-	if message != "" {
-		label += " - " + message
-	}
-
-	prefix := label + " "
-	prefixWidth := runeLen(prefix)
-	barWidth := width - prefixWidth - 1 - progressWidth - 2
-	if layout.barWidth > 0 {
-		prefixWidth = layout.prefixWidth
-		progressWidth = layout.progressWidth
-		barWidth = layout.barWidth
-	}
-
-	suffix := " " + fmt.Sprintf("%*s", progressWidth, progressText)
-	if barWidth < 1 {
-		return label + " " + progressText
-	}
-
-	filled := int(percent * float64(barWidth))
-	if filled > barWidth {
-		filled = barWidth
-	}
-
-	bar := "[" + strings.Repeat("█", filled) + strings.Repeat("░", barWidth-filled) + "]"
-	return fmt.Sprintf("%-*s", prefixWidth, prefix) + bar + suffix
-}
-
-func (r *Reporter) clearLocked() {
-	if r.lines == 0 {
-		return
-	}
-
-	fmt.Fprintf(r.w, "\x1b[%dA", r.lines)
-	fmt.Fprint(r.w, "\x1b[J")
-	r.lines = 0
-}
-
-func terminalWidth(w io.Writer) int {
-	file, ok := w.(*os.File)
-	if !ok {
-		return 0
-	}
-
-	size, err := unix.IoctlGetWinsize(int(file.Fd()), unix.TIOCGWINSZ)
-	if err != nil || size.Col == 0 {
-		return 0
-	}
-
-	if size.Col <= 1 {
-		return int(size.Col)
-	}
-
-	return int(size.Col) - 1
-}
-
-func fit(s string, width int) string {
-	if width <= 0 {
-		return s
-	}
-
-	runes := []rune(s)
-	if len(runes) <= width {
-		return s
-	}
-
-	if width <= 1 {
-		return string(runes[:width])
-	}
-
-	return string(runes[:width-1]) + "…"
-}
-
-func runeLen(s string) int {
-	return len([]rune(s))
-}
-
-func progressLabel(current int64, total int64, unit app.ActivityUnit) (string, int) {
-	if unit == app.ActivityUnitBytes {
-		label := fmt.Sprintf("%s/%s", formatBytes(current), formatBytes(total))
-		maxLabel := fmt.Sprintf("%s/%s", formatBytes(total), formatBytes(total))
-		return label, runeLen(maxLabel)
-	}
-
-	label := fmt.Sprintf("%3.0f%%", float64(current)/float64(total)*100)
-	return label, len("100%")
-}
-
-func formatBytes(bytes int64) string {
-	const mb = 1024 * 1024
-	if bytes < mb {
-		return fmt.Sprintf("%d B", bytes)
-	}
-
-	return fmt.Sprintf("%d MB", bytes/mb)
 }
 
 type task struct {
-	mu       sync.Mutex
 	reporter *Reporter
 	activity app.Activity
-	total    int64
+	started  time.Time
 	current  int64
-	unit     app.ActivityUnit
 	message  string
 	finished bool
-	failed   bool
+}
+
+func (t *task) line(width int, spinner string, now time.Time) string {
+	label := activityTitle(t.activity)
+	if t.message != "" {
+		label += " - " + t.message
+	}
+	label = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, label)
+
+	var prefix, suffix string
+	if total := t.activity.Total; total > 0 {
+		percent := int(100 * float64(t.current) / float64(total))
+		suffix = fmt.Sprintf(" %3d%%", percent)
+		if width <= len(suffix) {
+			return fit(strings.TrimSpace(suffix), width)
+		}
+		width -= len(suffix)
+	} else {
+		if width <= 2 {
+			return spinner
+		}
+		prefix = spinner + " "
+		width -= 2 // ANSI color sequences do not occupy columns.
+	}
+
+	if t.activity.Unit == app.ActivityUnitBytes {
+		amount := formatBytes(float64(t.current))
+		if t.activity.Total > 0 {
+			amount += "/" + formatBytes(float64(t.activity.Total))
+		}
+		var speed string
+		if elapsed := now.Sub(t.started); elapsed > 0 && t.current > 0 {
+			speed = "  " + formatBytes(float64(t.current)/elapsed.Seconds()) + "/s"
+		}
+		// Keep the task identifiable before adding optional transfer details.
+		const minLabel = 12
+		if width >= minLabel+len(speed) {
+			suffix += speed
+			width -= len(speed)
+		}
+		if width >= minLabel+2+len(amount) {
+			suffix = "  " + amount + suffix
+			width -= 2 + len(amount)
+		}
+	}
+	return prefix + fit(label, width) + suffix
+}
+
+func fit(s string, width int) string {
+	if utf8.RuneCountInString(s) <= width {
+		return s
+	}
+	return string([]rune(s)[:width-1]) + "…"
+}
+
+func formatBytes(n float64) string {
+	if n < 1024 {
+		return fmt.Sprintf("%.0f B", n)
+	}
+	units := [...]string{"KiB", "MiB", "GiB", "TiB"}
+	n /= 1024
+	i := 0
+	for n >= 1024 && i < len(units)-1 {
+		n /= 1024
+		i++
+	}
+	return fmt.Sprintf("%.1f %s", n, units[i])
 }
 
 func (t *task) Message(message string) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-
-	if t.finished {
-		return
+	t.reporter.mu.Lock()
+	defer t.reporter.mu.Unlock()
+	if !t.finished {
+		t.message = message
 	}
-
-	t.message = message
 }
 
 func (t *task) Advance(delta int64) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-
-	if t.finished {
-		return
-	}
-
-	t.current += delta
-	if t.current < 0 {
-		t.current = 0
-	}
-	if t.total > 0 && t.current > t.total {
-		t.current = t.total
-	}
+	t.reporter.mu.Lock()
+	defer t.reporter.mu.Unlock()
+	t.setLocked(t.current + delta)
 }
 
 func (t *task) Set(current int64) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
+	t.reporter.mu.Lock()
+	defer t.reporter.mu.Unlock()
+	t.setLocked(current)
+}
 
+func (t *task) setLocked(current int64) {
 	if t.finished {
 		return
 	}
-
-	t.current = current
-	if t.current < 0 {
-		t.current = 0
-	}
-	if t.total > 0 && t.current > t.total {
-		t.current = t.total
+	t.current = max(0, current)
+	if t.activity.Total > 0 {
+		t.current = min(t.current, t.activity.Total)
 	}
 }
 
-func (t *task) Done(message string) {
-	t.mu.Lock()
+func (t *task) Done(string) { t.finish() }
+func (t *task) Fail(error)  { t.finish() }
 
-	if t.finished {
-		t.mu.Unlock()
+func (t *task) finish() {
+	r := t.reporter
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if t.finished || r.stopped {
 		return
 	}
-
-	t.message = message
 	t.finished = true
-	reporter := t.reporter
-	t.mu.Unlock()
-
-	if reporter != nil {
-		reporter.render()
+	i := slices.Index(r.tasks, t)
+	r.tasks = slices.Delete(r.tasks, i, i+1)
+	// A prompt may follow immediately, before the next refresh.
+	if r.lines > 0 {
+		r.renderLocked()
 	}
 }
-
-func (t *task) Fail(err error) {
-	t.mu.Lock()
-
-	if t.finished {
-		t.mu.Unlock()
-		return
-	}
-
-	if err != nil {
-		t.message = err.Error()
-	}
-	t.failed = true
-	t.finished = true
-	reporter := t.reporter
-	t.mu.Unlock()
-
-	if reporter != nil {
-		reporter.render()
-	}
-}
-
-type noopTask struct{}
-
-func (noopTask) Message(message string) {}
-func (noopTask) Advance(delta int64)    {}
-func (noopTask) Set(current int64)      {}
-func (noopTask) Done(message string)    {}
-func (noopTask) Fail(err error)         {}
