@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 
 BIN := ./bin/aim
-VERSION ?= 0.20.0-dev
+VERSION ?= dev
 ARGS ?= --help
 RACE ?= 0
 LDFLAGS := -X main.version=$(VERSION)

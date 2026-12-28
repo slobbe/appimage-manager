@@ -2,7 +2,7 @@
 
 Notable changes to AppImage Manager are documented here, starting with v0.20.0.
 
-## Unreleased
+## [Unreleased] v0.21.0
 
 ### Changed
 

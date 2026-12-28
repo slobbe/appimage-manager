@@ -4,8 +4,9 @@ on:
   push:
     branches:
       - main
-      - "release/**"
+      - "dev/**"
   pull_request:
+  workflow_dispatch:
   workflow_call:
     inputs:
       ref:
@@ -17,12 +18,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.inputs.tag || github.ref }}-${{ inputs.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ inputs.ref || github.ref }}
   cancel-in-progress: true
 
 jobs:
   quality:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     steps:
@@ -39,19 +40,11 @@ jobs:
           cache: true
           cache-dependency-path: go.sum
 
-      - name: Check formatting
-        run: |
-          unformatted="$(gofmt -l $(git ls-files "*.go"))"
-          if [ -n "$unformatted" ]; then
-            printf "Go files are not gofmt-formatted:\n%s\n" "$unformatted"
-            exit 1
-          fi
-
-      - name: Verify build, tests, vet, and architecture
-        run: make check test
+      - name: Check formatting, modules, build, vet, and architecture
+        run: make check
 
   coverage:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     steps:
@@ -68,7 +61,7 @@ jobs:
           cache: true
           cache-dependency-path: go.sum
 
-      - name: Check coverage
+      - name: Run tests and check coverage
         run: |
           go test ./... -covermode=atomic -coverprofile=coverage.out
           total="$(go tool cover -func=coverage.out | awk '/^total:/ { gsub(/%/, "", $3); print $3 }')"
@@ -96,7 +89,7 @@ jobs:
           if-no-files-found: error
 
   race:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     steps:
@@ -117,7 +110,7 @@ jobs:
         run: make test RACE=1
 
   audit:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
 
     steps:
@@ -152,7 +145,7 @@ jobs:
         run: make audit
 
   goreleaser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     steps:
@@ -172,12 +165,18 @@ jobs:
 
       - name: Test release scripts
         run: |
-          bash scripts/test-release-notes.sh
+          bash scripts/test-changelog.sh
+          bash scripts/test-promote-release.sh
           bash scripts/test-validate-release-tag.sh
 
-      - name: Validate release snapshot
+      - name: Install GoReleaser
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           distribution: goreleaser
           version-file: .tool-versions
-          args: release --snapshot --clean
+          install-only: true
+
+      - name: Validate release snapshot
+        run: |
+          goreleaser check
+          goreleaser release --snapshot --clean

@@ -19,6 +19,11 @@ if ! sha=$(git rev-parse --verify "refs/tags/$tag^{commit}" 2>/dev/null); then
   exit 1
 fi
 
+if ! git rev-parse --verify --quiet "refs/tags/$tag^{tag}" >/dev/null; then
+  echo "Release tag $tag must be an annotated tag." >&2
+  exit 1
+fi
+
 if git merge-base --is-ancestor "$sha" refs/remotes/origin/main 2>/dev/null; then
   printf '%s\n' "$sha"
   exit 0
@@ -26,7 +31,7 @@ fi
 
 if [[ "$tag" == *-* ]]; then
   version=${tag#v}
-  branch="refs/remotes/origin/release/${version%%-*}"
+  branch="refs/remotes/origin/dev/${version%%-*}"
   if git merge-base --is-ancestor "$sha" "$branch" 2>/dev/null; then
     printf '%s\n' "$sha"
     exit 0
