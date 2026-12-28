@@ -27,7 +27,24 @@ remote() { git --git-dir="$tmp/remote" rev-parse --verify "$1^{commit}"; }
 git commit -q --allow-empty -m initial
 git push -q origin main
 base=$(remote main)
-printf '# Changelog\n\n## [Unreleased] %s\n\n- Added a feature.\n' "$tag" > CHANGELOG.md
+cat > CHANGELOG.md <<'EOF'
+# Changelog
+
+## [Unreleased]
+
+### Added
+
+- Added a feature.
+
+## [1.2.2] - 2026-01-01
+
+### Fixed
+
+- Fixed a bug.
+
+[Unreleased]: https://github.com/slobbe/appimage-manager/compare/v1.2.2...dev/1.2.3
+[1.2.2]: https://github.com/slobbe/appimage-manager/compare/v1.2.1...v1.2.2
+EOF
 git add CHANGELOG.md
 git commit -qm feature
 git push -q origin "HEAD:refs/heads/$branch"

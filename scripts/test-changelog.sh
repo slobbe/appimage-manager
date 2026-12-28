@@ -40,19 +40,23 @@ for command in prepare finalize extract; do
 done
 
 cat > history.md <<'EOF'
-## v0.20.0 (2026-10-28)
+## [0.20.0] - 2026-10-28
 
-### New
+### Added
 
 - Added something older.
 EOF
+compare=https://github.com/slobbe/appimage-manager/compare
+printf '\n[0.20.0]: %s/v0.19.0...v0.20.0\n' "$compare" > links.md
 printf '# Changelog\n\nIntroduction.\n\n' > intro.md
-cat intro.md history.md > CHANGELOG.md
+cat intro.md history.md links.md > CHANGELOG.md
 run prepare v0.21.0
 {
   cat intro.md
-  printf '## [Unreleased] v0.21.0\n\n'
+  printf '## [Unreleased]\n\n'
   cat history.md
+  printf '\n[Unreleased]: %s/v0.20.0...dev/0.21.0\n' "$compare"
+  sed '1d' links.md
 } > prepared.md
 diff -u prepared.md CHANGELOG.md
 unchanged prepare v0.21.0
@@ -71,10 +75,12 @@ cat > expected.md <<'EOF'
 EOF
 {
   cat intro.md
-  printf '## Unreleased\n\n'
+  printf '## [Unreleased]\n\n'
   cat expected.md
   printf '\n'
   cat history.md
+  printf '\n[Unreleased]: %s/v0.20.0...dev/0.21.0\n' "$compare"
+  sed '1d' links.md
 } > CHANGELOG.md
 run prepare v0.21.0
 notes v0.21.0-rc.1
@@ -99,10 +105,12 @@ for date in '' today 2026-1-01 2026-02-29 2026-13-01; do reject finalize v0.21.0
 run finalize v0.21.0 2028-02-29
 {
   cat intro.md
-  printf '## v0.21.0 (2028-02-29)\n\n'
+  printf '## [0.21.0] - 2028-02-29\n\n'
   cat expected.md
   printf '\n'
   cat history.md
+  printf '\n[0.21.0]: %s/v0.20.0...v0.21.0\n' "$compare"
+  sed '1d' links.md
 } > finalized.md
 diff -u finalized.md CHANGELOG.md
 unchanged finalize v0.21.0 2028-03-01
@@ -113,28 +121,32 @@ unchanged prepare v0.21.0
 notes v0.21.0
 notes v0.21.0-preview.1
 
-for heading in 'v0.21.0' 'v0.21.0 (unreleased)' 'v0.21.0 (2026-02-30)' 'v0.21.0 - 2026-10-28' 'v0.21.01 (2026-10-28)' 'v0.21.0-rc.1 (2026-10-28)'; do
+printf '### Added\n\n- Added something older.\n' > expected.md
+notes v0.20.0
+
+for heading in 'v0.21.0' '[Unreleased] v0.21.0' '[0.21.0] - 2026-02-30' 'v0.21.0 - 2026-10-28' '[0.21.01] - 2026-10-28' '[0.21.0-rc.1] - 2026-10-28'; do
   printf '## %s\n\n- Other change.\n' "$heading" > CHANGELOG.md
   reject extract v0.21.0
   reject extract v0.21.0-rc.1
   reject finalize v0.21.0
 done
-printf '## v0.21.0 (2026-10-28)\n\n### New\n\n-   \n' > CHANGELOG.md
+printf '## [0.21.0] - 2026-10-28\n\n### Added\n\n-   \n' > CHANGELOG.md
 cat history.md >> CHANGELOG.md
 reject extract v0.21.0
 reject finalize v0.21.0
 
-printf '## [Unreleased] v0.21.0\n\n' > CHANGELOG.md
-cat expected.md >> CHANGELOG.md
+sed '/^## \[Unreleased\]/r expected.md' prepared.md > CHANGELOG.md
 notes v0.21.0-dev
 run finalize v0.21.0
-grep -Fxq "## v0.21.0 ($(date -u +%F))" CHANGELOG.md
+grep -Fxq "## [0.21.0] - $(date -u +%F)" CHANGELOG.md
 notes v0.21.0
-cat finalized.md >> CHANGELOG.md
+sed -i '/^## \[0.21.0\]/p' CHANGELOG.md
 reject extract v0.21.0
 reject finalize v0.21.0
-printf '## [Unreleased] v1.0.0\n\n- No final newline.' > CHANGELOG.md
-run finalize v1.0.0 2026-10-28
-printf '## v1.0.0 (2026-10-28)\n\n- No final newline.' > finalized.md
-diff -u finalized.md CHANGELOG.md
+sed '/^\[Unreleased\]:/d' prepared.md > CHANGELOG.md
+reject finalize v0.21.0
+sed '/^## \[Unreleased\]/r expected.md' prepared.md > CHANGELOG.md
+truncate -s -1 CHANGELOG.md
+run finalize v0.21.0 2026-10-28
+[[ -n $(tail -c 1 CHANGELOG.md) ]] || fail 'added a final newline'
 printf 'Changelog tests passed.\n'

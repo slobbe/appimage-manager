@@ -11,7 +11,9 @@ git switch -c dev/0.21.0 main
 bash scripts/changelog.sh prepare v0.21.0
 ```
 
-Commit the new `## [Unreleased] v0.21.0` heading with the first changes. Add at least one user-visible change before releasing. Leave the date to the promotion workflow. Push the branch to `origin`.
+Commit the new `## [Unreleased]` section and its comparison link with the first changes. The link compares the previous tag with `dev/0.21.0` and identifies the pending version. Add at least one user-visible change before releasing. Push the branch to `origin`.
+
+Promotion converts the heading to `## [0.21.0] - YYYY-MM-DD` and changes the comparison target to `v0.21.0`. Release notes contain only the section body, not the comparison links.
 
 ## Publish a prerelease (optional)
 

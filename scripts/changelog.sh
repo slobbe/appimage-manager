@@ -41,35 +41,62 @@ count=${#lines[@]}
 final_newline=true
 if (( count > 0 )) && [[ ${lines[-1]} != *$'\n' ]]; then final_newline=false; fi
 first=$count
-end=$count
 entry=-1
 pending=-1
-heading="## [Unreleased] $version"
+heading='## [Unreleased]'
+release_pattern="^## \\[($number\\.$number\\.$number)\\] - "
+repo=https://github.com/slobbe/appimage-manager
+latest=''
+links=$count
+pending_link=-1
 dated=false
 for i in "${!lines[@]}"; do
   line=${lines[i]%$'\n'}
   lines[i]=$line
+  if [[ $line == '[Unreleased]:'* || $line =~ ^\[[0-9]+\.[0-9]+\.[0-9]+\]: ]]; then
+    if (( links == count )); then links=$i; fi
+    if [[ $line == '[Unreleased]:'* ]]; then
+      (( pending_link < 0 )) || fail 'Duplicate Unreleased link'
+      pending_link=$i
+    fi
+    continue
+  fi
   [[ $line =~ ^##[[:blank:]] ]] || continue
+  (( i < links )) || fail 'Comparison links must follow all releases'
   if (( first == count )); then first=$i; fi
-  if (( entry >= 0 && end == count )); then end=$i; fi
-
   case $line in
-    '## Unreleased'|'## [Unreleased]'|'## [Unreleased] '*)
-      (( pending < 0 )) || fail 'Multiple pending changelog sections'
+    "$heading")
+      (( i == first )) || fail 'Unreleased must be the first section'
       pending=$i
-      [[ $line == "$heading" ]] || continue
       ;;
-    "## $version ("*')')
-      release_date=${line#"## $version ("}
-      valid_date "${release_date%)}" || fail "Invalid release heading: $line"
-      dated=true
+    *)
+      [[ $line =~ $release_pattern ]] || fail "Invalid release heading: $line"
+      current=${BASH_REMATCH[1]}
+      valid_date "${line#*] - }" || fail "Invalid release heading: $line"
+      if [[ -z $latest ]]; then latest=$current; fi
+      if [[ v$current == "$version" ]]; then
+        (( entry < 0 )) || fail "Multiple changelog entries for $version"
+        entry=$i
+        dated=true
+      fi
       ;;
-    "## $version"|"## $version "*) fail "Invalid release heading: $line" ;;
-    *) continue ;;
   esac
-  (( entry < 0 )) || fail "Multiple changelog entries for $version"
-  entry=$i
 done
+
+# The comparison target binds an unversioned heading to its development branch.
+base="$repo/compare/v$latest..."
+expected="[Unreleased]: ${base}dev/${version#v}"
+if (( pending >= 0 )); then
+  (( pending_link == links )) || fail 'Expected Unreleased as the first comparison link'
+  if (( entry < 0 )); then
+    [[ ${lines[links]} == "$expected" ]] || fail "Expected comparison link: $expected"
+    entry=$pending
+  elif [[ ${lines[links]} == "$expected" ]]; then
+    fail "Multiple changelog entries for $version"
+  fi
+elif (( pending_link >= 0 )); then
+  fail 'Unexpected Unreleased link'
+fi
 
 write_changelog() {
   local tmp
@@ -89,15 +116,9 @@ write_changelog() {
 
 if [[ $command == prepare ]]; then
   (( entry < 0 )) || exit 0
-  if (( pending >= 0 )); then
-    case ${lines[pending]} in
-      '## Unreleased'|'## [Unreleased]') lines[pending]=$heading ;;
-      *) fail "Already pending: ${lines[pending]}" ;;
-    esac
-  else
-    if (( first == count )); then final_newline=true; fi
-    lines=("${lines[@]:0:first}" "$heading" '' "${lines[@]:first}")
-  fi
+  [[ -n $latest ]] || fail 'Expected a previous release'
+  if (( links == count )); then lines+=(''); links=${#lines[@]}; fi
+  lines=("${lines[@]:0:first}" "$heading" '' "${lines[@]:first:links-first}" "$expected" "${lines[@]:links}")
   write_changelog
   exit 0
 fi
@@ -108,6 +129,10 @@ if [[ $command == extract && $tag == "$version" && $dated == false ]]; then
 fi
 
 start=$((entry + 1))
+end=$links
+for ((i = start; i < links; i++)); do
+  if [[ ${lines[i]} == '## '* ]]; then end=$i; break; fi
+done
 has_bullet=false
 for ((i = start; i < end; i++)); do
   if [[ ${lines[i]} =~ ^-[[:blank:]]+[^[:space:]] ]]; then
@@ -120,7 +145,8 @@ done
 if [[ $command == finalize ]]; then
   [[ $dated == false ]] || exit 0
   (( entry == first )) || fail 'Only the first section can be finalized'
-  lines[entry]="## $version (${3:-$(date -u +%F)})"
+  lines[entry]="## [${version#v}] - ${3:-$(date -u +%F)}"
+  lines[links]="[${version#v}]: $base$version"
   write_changelog
 else
   while [[ ${lines[start]} =~ ^[[:space:]]*$ ]]; do ((start += 1)); done

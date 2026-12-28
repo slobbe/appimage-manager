@@ -1,23 +1,43 @@
 # Changelog
 
-Notable changes to AppImage Manager are documented here, starting with v0.20.0.
+All notable changes to AppImage Manager since 0.20.0 are documented here.
 
-## [Unreleased] v0.21.0
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-### Changed
+## [Unreleased]
 
-- **Breaking:** Replaced `aim id` and the source-editing flags on `aim update` (`--set` and `--unset`) with `aim edit`.
-- Grouped commands in help, added examples and error hints, and simplified progress and results.
-- Made `aim gen` write man pages and shell completions to per-user directories by default. `--dir` still overrides the destination.
+### Added
 
-## v0.20.0 (2026-10-28)
-
-### New
-
-- Added `--tag-pattern` to GitHub add and update-source commands to persist release-tag filters for updates.
-- Added `minimum_release_age_hours` and `aim update --ignore-release-age` to configure or bypass the wait, with deferred releases shown in human and JSON output.
+- Added `aim edit` to change an app ID and its update source in one operation.
+- Added `--clear-exclude` and `--clear-prefer` to clear GitHub asset filters without replacing the update source.
+- Added suggestions for mistyped app IDs.
+- Added download speeds to progress indicators.
 
 ### Changed
 
-- Made update checks and AppImage downloads concurrent, with individual download progress indicators.
-- Delayed stable-only AppImage updates until releases were one hour old by default, without falling back to older releases.
+- Grouped commands by task in `aim --help` and added usage examples.
+- Changed the `aim update` prompt to show how many apps will be updated.
+- Replaced skip codes in `aim update` output with plain-language explanations.
+- Changed `aim gen` to write man pages and shell completions to per-user directories by default. Use `--dir` to override the destination.
+
+### Removed
+
+- **Breaking:** Removed `aim id`. Use `aim edit <app-id> --id <new-id>` or `--auto-id` instead.
+- **Breaking:** Removed `aim update --set` and `--unset`. Use `aim edit <app-id>` with `--github <owner/repo>`, `--embedded`, or `--clear-source` instead.
+
+## [0.20.0] - 2026-10-28
+
+### Added
+
+- Added `--tag-pattern` to filter GitHub releases by tag when installing an app or configuring its update source.
+- Added `minimum_release_age_hours` to configure the wait for stable releases and `aim update --ignore-release-age` to bypass it for one run.
+- Added deferred releases to both human-readable and JSON update results.
+
+### Changed
+
+- Made update checks and downloads run in parallel, with a separate progress indicator for each download.
+- Delayed stable-only updates until the latest release was at least one hour old by default, without falling back to an older release.
+
+[Unreleased]: https://github.com/slobbe/appimage-manager/compare/v0.20.0...dev/0.21.0
+[0.20.0]: https://github.com/slobbe/appimage-manager/compare/v0.19.0...v0.20.0
