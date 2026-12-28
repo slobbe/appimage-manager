@@ -3,8 +3,7 @@ version: 2
 dist: dist/goreleaser
 
 builds:
-  - id: aim
-    main: ./cmd/aim
+  - main: ./cmd/aim
     binary: bin/aim-{{ .Version }}-linux-{{ .Arch }}
     goos:
       - linux
@@ -14,24 +13,20 @@ builds:
     env:
       - CGO_ENABLED=0
     ldflags:
-      - -s -w -X main.version={{ .Version }} -X main.commit={{ .Commit }} -X main.date={{ .Date }}
+      - -s -w -X main.version={{ .Version }}
 
 archives:
-  - id: aim-archive
-    ids:
-      - aim
-    formats:
+  - formats:
       - tar.gz
     name_template: aim-{{ .Version }}-linux-{{ .Arch }}
-    wrap_in_directory: false
 
 checksum:
   name_template: checksums.txt
   algorithm: sha256
 
 release:
+  prerelease: auto
   use_existing_draft: true
   replace_existing_artifacts: true
-  prerelease: auto
   make_latest: "{{ if .Prerelease }}false{{ else }}true{{ end }}"
   name_template: "aim {{ .Version }}"

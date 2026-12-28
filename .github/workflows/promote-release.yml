@@ -38,7 +38,7 @@ jobs:
           fetch-depth: 0
       - name: Finalize the candidate changelog
         id: source
-        run: bash scripts/promote-release.sh prepare "$BRANCH" >> "$GITHUB_OUTPUT"
+        run: bash .github/scripts/promote-release.sh prepare "$BRANCH" >> "$GITHUB_OUTPUT"
 
   validate:
     needs: prepare
@@ -59,7 +59,7 @@ jobs:
       - name: Fast-forward main and create the annotated tag atomically
         env:
           SHA: ${{ needs.prepare.outputs.sha }}
-        run: bash scripts/promote-release.sh promote "$BRANCH" "$SHA"
+        run: bash .github/scripts/promote-release.sh promote "$BRANCH" "$SHA"
 
   # Pushes with GITHUB_TOKEN do not trigger the tag workflow.
   publish:

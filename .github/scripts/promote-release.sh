@@ -42,9 +42,9 @@ case ${1-} in
     (
       cd "$tree"
       [[ -f CHANGELOG.md && ! -L CHANGELOG.md ]] || fail 'Expected a regular CHANGELOG.md'
-      heading=$(awk '/^## / {print; exit}' CHANGELOG.md)
-      [[ $heading == "## [Unreleased] $tag" || $heading == "## $tag ("* ]] || fail "Expected $tag at the top of CHANGELOG.md"
       bash "$script_dir/changelog.sh" finalize "$tag"
+      heading=$(awk '/^## / {print; exit}' CHANGELOG.md)
+      [[ $heading == "## [${tag#v}] - "* ]] || fail "Expected $tag at the top of CHANGELOG.md"
       if ! git diff --quiet -- CHANGELOG.md; then
         ! git show-ref --verify --quiet "refs/tags/$tag" || fail "Cannot change an existing release: $tag"
         git commit -m "chore(release): release $tag" -- CHANGELOG.md

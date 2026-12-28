@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if [[ $# -ne 1 ]]; then
-  echo 'usage: bash scripts/validate-release-tag.sh <release-tag>' >&2
+  echo 'usage: bash .github/scripts/validate-release-tag.sh <release-tag>' >&2
   exit 1
 fi
 
