@@ -23,6 +23,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Removed
 
+- **Breaking:** Removed `AIM_INSTALL_SHELL_RC=1` from the installer. Configure shell completions in your shell startup file instead.
 - **Breaking:** Removed `aim id`. Use `aim edit <app-id> --id <new-id>` or `--auto-id` instead.
 - **Breaking:** Removed `aim update --set` and `--unset`. Use `aim edit <app-id>` with `--github <owner/repo>`, `--embedded`, or `--clear-source` instead.
 
