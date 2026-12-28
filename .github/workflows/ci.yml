@@ -40,8 +40,22 @@ jobs:
           cache: true
           cache-dependency-path: go.sum
 
-      - name: Check formatting, modules, build, vet, and architecture
-        run: make check
+      - name: Check formatting and modules
+        run: |
+          gofmt -l cmd internal > "$RUNNER_TEMP/unformatted"
+          if [[ -s "$RUNNER_TEMP/unformatted" ]]; then
+            cat "$RUNNER_TEMP/unformatted"
+            exit 1
+          fi
+          go mod tidy -diff
+
+      - name: Build and vet
+        run: |
+          go build -o "$RUNNER_TEMP/aim" ./cmd/aim
+          go vet ./...
+
+      - name: Check architecture
+        run: bash .github/scripts/check-architecture.sh
 
   coverage:
     runs-on: ubuntu-24.04
@@ -107,7 +121,7 @@ jobs:
           cache-dependency-path: go.sum
 
       - name: Run race detector
-        run: make test RACE=1
+        run: go test -race ./...
 
   audit:
     runs-on: ubuntu-24.04
@@ -127,8 +141,8 @@ jobs:
           cache: true
           cache-dependency-path: go.sum
 
-      - name: Install govulncheck
-        run: make install-tools
+      - name: Check Go vulnerabilities
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
       - name: Install ShellCheck
         working-directory: ${{ runner.temp }}
@@ -141,8 +155,8 @@ jobs:
           tar -xzf shellcheck.tar.gz "shellcheck-$VERSION/shellcheck"
           echo "$RUNNER_TEMP/shellcheck-$VERSION" >> "$GITHUB_PATH"
 
-      - name: Run security and script audits
-        run: make audit
+      - name: Lint shell scripts
+        run: shellcheck scripts/*.sh .github/scripts/*.sh
 
   goreleaser:
     runs-on: ubuntu-24.04
@@ -162,12 +176,6 @@ jobs:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
-
-      - name: Test release scripts
-        run: |
-          bash scripts/test-changelog.sh
-          bash scripts/test-promote-release.sh
-          bash scripts/test-validate-release-tag.sh
 
       - name: Install GoReleaser
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0

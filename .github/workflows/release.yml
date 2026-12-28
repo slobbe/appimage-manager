@@ -47,7 +47,7 @@ jobs:
           VALIDATED_SHA: ${{ inputs.validated_sha }}
         run: |
           set -euo pipefail
-          sha=$(bash scripts/validate-release-tag.sh "$TAG")
+          sha=$(bash .github/scripts/validate-release-tag.sh "$TAG")
           if [[ -n "$VALIDATED_SHA" && "$sha" != "$VALIDATED_SHA" ]]; then
             echo 'Tag does not match the validated candidate' >&2
             exit 1
@@ -90,7 +90,7 @@ jobs:
             echo "Release $TAG already published; leaving assets unchanged."
             echo 'published=true' >> "$GITHUB_OUTPUT"
           else
-            bash scripts/changelog.sh extract "$TAG" > "$RUNNER_TEMP/release-notes.md"
+            bash .github/scripts/changelog.sh extract "$TAG" > "$RUNNER_TEMP/release-notes.md"
           fi
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -130,4 +130,4 @@ jobs:
       - name: Delete the development branch only if it still points at the release
         env:
           SHA: ${{ needs.prepare.outputs.sha }}
-        run: bash scripts/promote-release.sh cleanup "dev/${TAG#v}" "$SHA"
+        run: bash .github/scripts/promote-release.sh cleanup "dev/${TAG#v}" "$SHA"

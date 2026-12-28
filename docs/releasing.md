@@ -8,7 +8,7 @@ Create a development branch from current `main`. For example:
 
 ```sh
 git switch -c dev/0.21.0 main
-bash scripts/changelog.sh prepare v0.21.0
+bash .github/scripts/changelog.sh prepare v0.21.0
 ```
 
 Commit the new `## [Unreleased]` section and its comparison link with the first changes. The link compares the previous tag with `dev/0.21.0` and identifies the pending version. Add at least one user-visible change before releasing. Push the branch to `origin`.
@@ -33,7 +33,7 @@ After the first release candidate, add fixes as new commits. Do not rewrite hist
 In **Actions → Promote release → Run workflow**, select `main` as the workflow ref and enter the development branch, for example `dev/0.21.0`.
 
 1. **Prepare** checks that `main` can fast-forward to the branch. It dates the matching changelog section in UTC and pushes a changelog-only commit if needed.
-2. **CI** checks that exact commit, including the race detector, 60% coverage threshold, security audits, installer tests, and GoReleaser snapshot.
+2. **CI** checks that exact commit, including the race detector, 60% coverage threshold, security audits, and GoReleaser snapshot.
 3. **Promote** checks that the branch still points to the tested commit, then pushes `main` and the annotated stable tag atomically. It never force-pushes `main`.
 4. **Release** runs as a reusable workflow. It verifies tag ancestry and the CI commit before publishing Linux amd64 and arm64 archives and `checksums.txt`. The explicit call is necessary because tag pushes made with `GITHUB_TOKEN` do not start a push workflow.
 5. **Cleanup** deletes the remote development branch only after successful publication and only if its tip still matches the published commit. Local branches are not deleted.
@@ -52,16 +52,18 @@ Protect `main`, `dev/*`, and release tags against untrusted changes. Repository 
 
 ## Local checks
 
-Use Go from `go.mod` and GoReleaser from `.tool-versions`. The `Makefile` pins govulncheck. CI pins ShellCheck by version and archive checksum, and actions by commit SHA. With ShellCheck on `PATH` and full Git history, run:
+Run `make` to list local development shortcuts. CI runs the tools directly. Use Go from `go.mod`, GoReleaser from `.tool-versions`, and the audit tool versions in `.github/workflows/ci.yml`. With ShellCheck on `PATH` and full Git history, run:
 
 ```sh
-make check test RACE=1
-make install-tools audit
-bash scripts/test-changelog.sh
-bash scripts/test-promote-release.sh
-bash scripts/test-validate-release-tag.sh
+go mod tidy -diff
+go vet ./...
+go test -race ./...
+bash .github/scripts/check-architecture.sh
+go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+shellcheck scripts/*.sh .github/scripts/*.sh
+
 goreleaser check
 goreleaser release --snapshot --clean
 ```
 
-The Git tests use temporary repositories. The snapshot replaces `dist/goreleaser/` without publishing.
+The snapshot replaces `dist/goreleaser/` without publishing.

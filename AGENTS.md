@@ -24,4 +24,4 @@ Follow the [CLI UX specification](docs/cli-ux.md). Test human and JSON output se
 
 Follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Under `## [Unreleased]`, write one short, past-tense bullet per user-visible change since the last release. Use `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, and `Security` in that order. Omit empty sections. Mark breaking changes with `**Breaking:**` and give the migration path.
 
-Use `scripts/changelog.sh` to manage comparison links and `## [X.Y.Z] - YYYY-MM-DD` headings. Keep the `v` prefix on Git tags only.
+Use `.github/scripts/changelog.sh` to manage comparison links and `## [X.Y.Z] - YYYY-MM-DD` headings. Keep the `v` prefix on Git tags only.
