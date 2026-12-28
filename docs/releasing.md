@@ -1,6 +1,19 @@
 # Releasing `aim`
 
-This document describes the release flow.
+## Toolchain
+
+CI and release builds read Go from `go.mod` and GoReleaser from `.tool-versions`. Use the same versions locally. The `Makefile` pins govulncheck. CI pins ShellCheck with its Linux x86-64 archive checksum and GitHub Actions by commit SHA.
+
+Before tagging, run `make check test RACE=1`, `make install-tools`, and `make audit` with ShellCheck on `PATH`. Test packaging from a checkout with full Git history:
+
+```sh
+bash scripts/test-release-notes.sh
+bash scripts/test-validate-release-tag.sh
+goreleaser check
+goreleaser release --snapshot --clean
+```
+
+The snapshot replaces `dist/goreleaser/` and builds Linux amd64 and arm64 archives plus `checksums.txt`. It does not publish a release.
 
 ## Branches and tags
 
